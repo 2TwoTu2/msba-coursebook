@@ -4,7 +4,9 @@
 
 ## 直接使用
 
-双击随附的 `MSBA Coursebook.html`，或用 Chrome 打开。该文件包含全部界面素材，无需网络。排课、对比和离线点评保存在当前浏览器。
+打开 [MSBA Coursebook](https://ustmsba.com)，用港科大邮箱验证码登录。课程目录、班次、课表和点评在登录后开放。
+
+使用 `node scripts/preview.mjs ./Coursebook.offline.html` 可在本机生成单文件离线版。排课、对比和离线点评保存在当前浏览器。
 
 ## 本地数据库版
 
@@ -14,7 +16,7 @@
 npm run dev
 ```
 
-在浏览器打开终端显示的本机 URL。这个版本使用项目下 `.dev/reviews.sqlite`，启动时会补齐数据库迁移。同一服务的访问者可读取共享点评。测试注册或登录时，验证码显示在运行服务的终端里，邮件发送由本机模拟。
+在浏览器打开终端显示的本机 URL。这个版本使用项目下 `.dev/reviews.sqlite`，启动时会补齐数据库迁移。登录后可以读取共享点评。测试注册或登录时，验证码显示在运行服务的终端里，邮件发送由本机模拟。
 
 `npm run build` 生成 Cloudflare Worker。构建完成后运行 `npm run check`，可以验证课程数据、冲突检测和点评读写。托管版使用 `DB` D1 数据库和 `drizzle` 迁移。Site 的访问范围由托管平台单独管理。
 
