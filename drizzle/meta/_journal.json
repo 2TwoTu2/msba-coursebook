@@ -15,6 +15,13 @@
       "when": 1796054400000,
       "tag": "0001_ust_accounts",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1796140800000,
+      "tag": "0002_review_grade",
+      "breakpoints": true
     }
   ]
 }
