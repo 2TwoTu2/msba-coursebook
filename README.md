@@ -26,7 +26,7 @@ npm run dev
 
 本机 HTML 版继续使用浏览器本地数据。真实邮件登录需要在部署的 Worker 上完成以下配置。
 
-1. 绑定名为 `DB` 的 D1 数据库。新库依次应用 `drizzle/0000_community_reviews.sql` 和 `drizzle/0001_ust_accounts.sql`。已有点评的库只应用账号迁移。
+1. 绑定名为 `DB` 的 D1 数据库。按编号顺序应用 `drizzle/` 下尚未执行的 SQL 迁移。`0002_review_grade.sql` 为点评新增可选成绩字段，适用于已有账号和点评的数据库。
 2. 使用 `openssl rand -hex 32` 生成 `AUTH_CODE_SECRET`，保存为 Worker secret，并在后续部署保留原值。
 3. 选择并配置发信服务。将 `AUTH_MAIL_PROVIDER` 设为 `resend` 或 `brevo` 可固定发信服务。未指定时，Worker 优先使用配置完整的 Resend。固定服务的配置缺失或发信失败时，Worker 不会切换服务。
    - **Brevo** 支持通过邮箱验证码验证单独的发件地址。启用 Transactional email，生成只授予 Transactional email 权限的 API Key，并将 `BREVO_API_KEY` 保存为 Worker secret。把 `BREVO_FROM` 设为验证过的纯邮箱地址，不带显示名称。使用 Gmail 等免费邮箱时，Brevo 会临时改用 `t-sender-sib.com` 下的地址发信。新账号可能需要向 Brevo 申请启用事务邮件。
