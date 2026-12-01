@@ -1,5 +1,3 @@
-import { courses, locations, catalogNotes, catalogSources, facultyProfiles, msbaFacultyDirectory } from './catalog.mjs';
-import { renderPlanner, renderCompare } from './planner.mjs';
 import { translate } from './i18n.mjs';
 
 const main = document.querySelector('#main');
@@ -10,7 +8,12 @@ const compareBar = document.querySelector('#compare-bar');
 const toast = document.querySelector('#toast');
 const key = 'msba-coursebook-v1';
 const isOffline = typeof offlineReviews === 'function';
-const courseIndex = new Map(courses.map(course => [course.key, course]));
+// The offline exporter embeds these modules in the standalone file.
+let catalogData = isOffline ? { courses, locations, catalogNotes, catalogSources, facultyProfiles, msbaFacultyDirectory } : null;
+let planningViews = isOffline ? { renderPlanner, renderCompare } : null;
+const courseIndex = new Map();
+const emailSuffix = '@connect.ust.hk';
+const emailPrefixPattern = /^[a-z0-9](?:[a-z0-9._-]{0,62}[a-z0-9])?$/;
 const terms = ['spring', 'fall'];
 const ratingLevels = [5, 4, 3, 2, 1];
 const detailReviewFields = {
@@ -32,9 +35,8 @@ function readPreferences() {
 const saved = readPreferences();
 const state = {
   lang: Object.hasOwn(locales, saved.lang) ? saved.lang : 'zh',
-  plan: Object.fromEntries(Object.entries(saved.plan || {}).filter(([code, id]) =>
-    courseIndex.get(code)?.sections.some(section => section.id === id))),
-  compare: [...new Set(Array.isArray(saved.compare) ? saved.compare : [])].filter(code => courseIndex.has(code)).slice(0, 3),
+  plan: saved.plan || {},
+  compare: [...new Set(Array.isArray(saved.compare) ? saved.compare : [])],
   planTerm: terms.includes(saved.planTerm) ? saved.planTerm : 'spring',
   filter: { q: '', kind: 'all', half: 'all', term: 'all' },
   reviewFilter: { code: 'all', sort: 'new' },
@@ -43,6 +45,24 @@ const state = {
   reviewsStatus: 'loading',
   auth: { status: isOffline ? 'offline' : 'loading', account: null, enabled: false, legacyReviews: 0 },
 };
+function indexCoursebook() {
+  for (const course of catalogData.courses) courseIndex.set(course.key, course);
+  state.plan = Object.fromEntries(Object.entries(state.plan).filter(([code, id]) =>
+    courseIndex.get(code)?.sections.some(section => section.id === id)));
+  state.compare = state.compare.filter(code => courseIndex.has(code)).slice(0, 3);
+}
+
+async function loadCoursebook() {
+  if (!catalogData) {
+    // Fetch the gated data and views only after the server has confirmed the session.
+    [catalogData, planningViews] = await Promise.all([import('./catalog.mjs'), import('./planner.mjs')]);
+    const plannerStyles = document.createElement('link');
+    plannerStyles.rel = 'stylesheet';
+    plannerStyles.href = '/planner.css';
+    document.head.append(plannerStyles);
+  }
+  indexCoursebook();
+}
 const t = (zh, en) => translate(state.lang, zh, en);
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => (
   { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]
@@ -89,17 +109,22 @@ function targetRoute() {
 }
 
 const mark = '<span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>';
+const signInRequired = () => !isOffline && !state.auth.account;
 const accountButtonLabel = () => isOffline || state.auth.account ? t('账户', 'Account') : t('登录', 'Sign in');
+function languageSelect() {
+  return `<select id="locale-filter" class="language-select" aria-label="${t('界面语言', 'Interface language')}">
+    ${Object.entries(locales).map(([key, { label, tag }]) =>
+      `<option value="${key}" lang="${tag}" ${state.lang === key ? 'selected' : ''}>${label}</option>`).join('')}
+  </select>`;
+}
+
 function renderHeader(active) {
   header.innerHTML = `<div class="shell header-row">
     <a class="brand" href="#/" aria-label="MSBA Coursebook ${t('首页', 'home')}">${mark}MSBA Coursebook</a>
     <nav class="main-nav" aria-label="${t('主导航', 'Main navigation')}">${nav.map(([key, href, zh, en]) =>
       `<a href="${href}" ${active === key ? 'aria-current="page"' : ''}>${t(zh, en)}</a>`).join('')}</nav>
     <div class="header-tools">${isOffline ? `<span class="tag offline-badge">${t('离线版', 'Offline')}</span>` : ''}<span class="header-cohort">2026–27 · Full-time</span>
-      <select id="locale-filter" class="language-select" aria-label="${t('界面语言', 'Interface language')}">
-        ${Object.entries(locales).map(([key, { label, tag }]) =>
-          `<option value="${key}" lang="${tag}" ${state.lang === key ? 'selected' : ''}>${label}</option>`).join('')}
-      </select>
+      ${languageSelect()}
       <button type="button" id="header-account" class="button secondary header-account" data-action="account-open" aria-haspopup="dialog" aria-label="${accountButtonLabel()}">
         <span class="account-icon" aria-hidden="true"></span><span class="header-account-label">${accountButtonLabel()}</span>
       </button></div>
@@ -112,9 +137,9 @@ function renderHeader(active) {
 
 function stats() {
   const values = [
-    ['▤', courses.length, t('秋春开课记录', 'Fall and Spring offerings')],
-    ['⊞', courses.reduce((sum, course) => sum + course.sections.length, 0), t('教学班次', 'Class sections')],
-    ['⌖', Object.keys(locations).length, t('上课地点', 'Teaching locations')],
+    ['▤', catalogData.courses.length, t('秋春开课记录', 'Fall and Spring offerings')],
+    ['⊞', catalogData.courses.reduce((sum, course) => sum + course.sections.length, 0), t('教学班次', 'Class sections')],
+    ['⌖', Object.keys(catalogData.locations).length, t('上课地点', 'Teaching locations')],
   ];
   return `<div class="stats" aria-label="${t('学年课程概览', 'Academic-year course overview')}">${values.map(([icon, number, label]) =>
     `<div class="stat"><span class="stat-icon" aria-hidden="true">${icon}</span><div><b>${number}</b><span>${label}</span></div></div>`).join('')}</div>`;
@@ -169,12 +194,12 @@ function catalog(onHome) {
 
 function renderCourseResults() {
   const q = normalizeSearch(state.filter.q);
-  const found = courses.filter(course =>
+  const found = catalogData.courses.filter(course =>
     (state.filter.term === 'all' || course.term === state.filter.term) &&
     (state.filter.kind === 'all' || course.kind === state.filter.kind) &&
     (state.filter.half === 'all' || String(course.half) === state.filter.half) &&
     (!q || [course.code, course.title, course.titleZh, ...course.sections.flatMap(section =>
-      [section.teacher, facultyProfiles[section.teacher]?.name, section.room, venue(section.campus), campusZh[section.campus], campusEn[section.campus]])
+      [section.teacher, catalogData.facultyProfiles[section.teacher]?.name, section.room, venue(section.campus), campusZh[section.campus], campusEn[section.campus]])
     ].some(value => normalizeSearch(value).includes(q)))
   );
   return `<p class="result-head" role="status">${t(`${found.length} 条开课记录`, `${found.length} offering${found.length === 1 ? '' : 's'}`)}</p>
@@ -221,7 +246,7 @@ function sidebar() {
       </div>
     </section>
     <section class="panel"><h3>${t('上课地点', 'Teaching locations')}</h3>
-      ${Object.entries(locations).map(([id, place]) => `<div class="location"><span class="location-symbol" aria-hidden="true">⌖</span>
+      ${Object.entries(catalogData.locations).map(([id, place]) => `<div class="location"><span class="location-symbol" aria-hidden="true">⌖</span>
         <div><b>${esc(venue(id))}</b><span>${esc(place.address)}</span></div></div>`).join('')}
     </section>
   </aside>`;
@@ -260,7 +285,7 @@ function sectionTimes(section) {
   }).join('');
 }
 function instructorName(teacher) {
-  return facultyProfiles[teacher]?.name || teacher;
+  return catalogData.facultyProfiles[teacher]?.name || teacher;
 }
 
 function sectionCard(course, section) {
@@ -291,7 +316,7 @@ function renderInstructors(sections) {
   return `<aside class="faculty-panel" aria-labelledby="faculty-title">
     <h2 id="faculty-title">${title}</h2>
     ${teachers.size ? `<ul class="faculty-list">${[...teachers].map(([teacher, sectionIds]) => {
-      const profile = facultyProfiles[teacher];
+      const profile = catalogData.facultyProfiles[teacher];
       const name = instructorName(teacher);
       const officialLinks = [
         [profile?.bio, t('MSBA 官方简介', 'MSBA profile')],
@@ -308,7 +333,7 @@ function renderInstructors(sections) {
         </div>
       </li>`;
     }).join('')}</ul>` : `<p class="faculty-note">${t('本学期课表暂未列出授课教师。', 'This term’s schedule does not list the instructor yet.')}</p>
-      <div class="faculty-links">${profileLink(msbaFacultyDirectory, t('查看 MSBA 师资名录', 'MSBA faculty directory'), 'HKUST')}</div>`}
+      <div class="faculty-links">${profileLink(catalogData.msbaFacultyDirectory, t('查看 MSBA 师资名录', 'MSBA faculty directory'), 'HKUST')}</div>`}
   </aside>`;
 }
 
@@ -339,7 +364,7 @@ function ratingSummary(reviews) {
 }
 
 function courseOverview(course) {
-  const paired = (course.requiresTogether || []).map(code => courses.find(item => item.code === code && item.term === course.term)).filter(Boolean);
+  const paired = (course.requiresTogether || []).map(code => catalogData.courses.find(item => item.code === code && item.term === course.term)).filter(Boolean);
   const prerequisites = (course.prerequisites || []).filter(code => !course.requiresTogether?.includes(code));
   const description = t(course.description, course.descriptionEn || course.description);
   const courseNote = t(course.note, course.noteEn || course.note);
@@ -349,7 +374,7 @@ function courseOverview(course) {
     ${course.descriptionSource ? `<a class="text-link small" href="${esc(course.descriptionSource)}" target="_blank" rel="noopener noreferrer">${t('查看官方课程介绍', 'Official course description')}</a>` :
       `<p class="muted small">${t('来源 · 2026–27 春季开课清单', 'Source · Spring 2026–27 course offering list')}</p>`}
     ${prerequisites.length ? `<p class="small muted course-prerequisites">${t('先修课', 'Prerequisites')} · ${prerequisites.map(code => {
-      const match = courses.find(item => item.code === code);
+      const match = catalogData.courses.find(item => item.code === code);
       return match ? `<a class="text-link" href="#/course/${codeOf(match.key)}">${codeOf(code)}</a>` : codeOf(code);
     }).join(' · ')}</p>` : ''}
     ${courseNote || paired.length ? `<div class="course-note">${courseNote ? `<p>${esc(courseNote)}</p>` : ''}
@@ -358,8 +383,8 @@ function courseOverview(course) {
 }
 
 function detailSidebar(course) {
-  const otherTerms = courses.filter(item => item.code === course.code && item.term !== course.term);
-  const related = courses.filter(item => item.key !== course.key && item.term === course.term && item.half === course.half);
+  const otherTerms = catalogData.courses.filter(item => item.code === course.code && item.term !== course.term);
+  const related = catalogData.courses.filter(item => item.key !== course.key && item.term === course.term && item.half === course.half);
   return `<div class="detail-sidebar">
     ${renderInstructors(course.sections)}
     ${otherTerms.length ? `<section class="panel detail-offerings"><h2>${t('这门课的其他学期', 'This course in other terms')}</h2>
@@ -520,11 +545,11 @@ function sources() {
     <div class="sources">
       <section class="panel"><h2>${t('课程与课表', 'Courses and schedules')}</h2>
         <p>${t('范围是港科大 MSBA 2026–27 全日制一年级的秋季和春季。秋季依据选课截图和校方课表，春季依据项目发布的 2026 年 10 月 27 日版课程名单。站内时间均为香港时间。', 'Scope: HKUST MSBA Full-time Year 1, Fall and Spring 2026–27. The Fall data use the selection screenshots and university timetable. The Spring data use the program’s offering list dated 27 October 2026. All times are Hong Kong time.')}</p>
-        <ul>${catalogNotes.map(note => `<li>${esc(typeof note === 'string' ? t(note, note) : t(note.zh, note.en))}</li>`).join('')}</ul>
+        <ul>${catalogData.catalogNotes.map(note => `<li>${esc(typeof note === 'string' ? t(note, note) : t(note.zh, note.en))}</li>`).join('')}</ul>
         <p><a class="text-link" href="https://w5.ab.ust.hk/wcq/cgi-bin/2610/subject/ISOM" target="_blank" rel="noopener">${t('学校秋季 ISOM 课表', 'University Fall ISOM schedule')}</a>
         · <a class="text-link" href="https://w5.ab.ust.hk/wcq/cgi-bin/2610/subject/MGMT" target="_blank" rel="noopener">${t('学校秋季 MGMT 课表', 'University Fall MGMT schedule')}</a>
-        · <a class="text-link" href="${catalogSources.programCatalog}" target="_blank" rel="noopener">${t('项目课程目录', 'Program catalog')}</a>
-        · <a class="text-link" href="${catalogSources.curriculum}" target="_blank" rel="noopener">${t('MSBA 课程介绍', 'MSBA course descriptions')}</a></p>
+        · <a class="text-link" href="${catalogData.catalogSources.programCatalog}" target="_blank" rel="noopener">${t('项目课程目录', 'Program catalog')}</a>
+        · <a class="text-link" href="${catalogData.catalogSources.curriculum}" target="_blank" rel="noopener">${t('MSBA 课程介绍', 'MSBA course descriptions')}</a></p>
         <p>${t('封面照片', 'Cover photo')} · <a class="text-link" href="https://commons.wikimedia.org/wiki/File:2018-HKUST-BS-105_R.jpg" target="_blank" rel="noopener noreferrer">HKUST Commteam</a>
         · <a class="text-link" href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-SA 4.0</a>
         · ${t('已缩放并按屏幕裁切', 'Resized and cropped to fit')}</p>
@@ -552,16 +577,22 @@ function renderCompareBar(page) {
 }
 
 function render({ navigate = false } = {}) {
-  const { page, id } = targetRoute();
   document.documentElement.lang = locales[state.lang].tag;
+  if (signInRequired() || !catalogData) {
+    renderSignIn();
+    return;
+  }
+  const { page, id } = targetRoute();
+  main.classList.remove('auth-shell');
+  footer.hidden = false;
   renderHeader(page === 'course' ? 'courses' : page);
   renderCompareBar(page);
   let content;
   if (page === 'home') content = home();
   else if (page === 'courses') content = catalog(false);
   else if (page === 'course' && courseIndex.has(id)) content = courseDetail(courseIndex.get(id));
-  else if (page === 'plan') content = renderPlanner({ plan: state.plan, lang: state.lang, term: state.planTerm });
-  else if (page === 'compare') content = renderCompare({ compare: state.compare, lang: state.lang, reviews: state.reviews });
+  else if (page === 'plan') content = planningViews.renderPlanner({ plan: state.plan, lang: state.lang, term: state.planTerm });
+  else if (page === 'compare') content = planningViews.renderCompare({ compare: state.compare, lang: state.lang, reviews: state.reviews });
   else if (page === 'reviews') content = community();
   else if (page === 'sources') content = sources();
   else content = empty(t('找不到这个页面', 'Page not found'), t('回到目录继续查课。', 'Go back to the catalog to browse courses.'), `<a class="button" href="#/courses">${t('课程目录', 'Courses')}</a>`);
@@ -606,6 +637,7 @@ async function api(path, { method = 'GET', data } = {}) {
 
 let reviewRequest = 0;
 async function refreshReviews({ renderPage = true } = {}) {
+  if (signInRequired()) return;
   const request = ++reviewRequest;
   try {
     const { reviews } = await api('/api/reviews');
@@ -613,8 +645,12 @@ async function refreshReviews({ renderPage = true } = {}) {
     if (request !== reviewRequest) return;
     state.reviews = reviews;
     state.reviewsStatus = 'ready';
-  } catch {
+  } catch (error) {
     if (request !== reviewRequest) return;
+    if (!isOffline && error.status === 401) {
+      resetSignIn();
+      return;
+    }
     state.reviewsStatus = 'error';
   }
   if (renderPage && !modal.open) {
@@ -634,6 +670,67 @@ function dialogFrame(title, inner) {
 let accountFlow = null;
 let accountSessionRequest = null;
 let accountHandlePending = false;
+
+function newAccountFlow(intent = null) {
+  return { email: '', prefix: '', step: 'email', registrationToken: '', intent, bindResult: null };
+}
+
+function renderSignInFrame(title, body, focusId) {
+  if (signInRequired() && modal.open) modal.close();
+  document.documentElement.lang = locales[state.lang].tag;
+  document.title = `${t('登录', 'Sign in')} · MSBA Coursebook`;
+  document.querySelector('.skip-link').textContent = t('跳到主要内容', 'Skip to content');
+  header.innerHTML = `<div class="shell auth-header">
+    <span class="brand">${mark}MSBA Coursebook</span>
+    ${languageSelect()}
+  </div>`;
+  footer.hidden = true;
+  footer.innerHTML = '';
+  compareBar.innerHTML = '';
+  main.classList.add('auth-shell');
+  main.innerHTML = `<section class="auth-card account-dialog" aria-labelledby="auth-title" data-auth-screen>
+    <h1 id="auth-title">${title}</h1>
+    ${body}
+    ${signInRequired() ? `<div class="auth-information">
+      <p>${t('学生自建社区，面向港科大 MSBA 同学。本站独立提供邮箱验证码登录，无需学校账号密码。', 'A student-run community for HKUST MSBA students. Coursebook signs you in with an email code. Your university password is never requested.')}</p>
+      <p>${t('验证码仅核实你能使用该邮箱。个人资料仅在自己的账户内显示，点评以匿名方式展示。', 'The code verifies access to your mailbox. Profile details are visible in your own account, and reviews appear anonymously.')}</p>
+    </div>` : ''}
+  </section>`;
+  if (focusId) document.getElementById(focusId)?.focus({ preventScroll: true });
+}
+
+function renderSignIn() {
+  if (state.auth.status === 'error' || state.auth.status === 'content-error') {
+    renderSignInFrame(t('暂时无法打开选课社区', 'Coursebook could not load'),
+      `<div class="form-actions"><button class="button" type="button" data-action="account-retry-session">${t('重试', 'Try again')}</button></div>`);
+    return;
+  }
+  if (state.auth.status === 'loading' || state.auth.account) {
+    renderSignInFrame(t('港科大 MSBA 选课社区', 'HKUST MSBA Coursebook'),
+      `<p class="muted" role="status">${t('正在检查登录状态…', 'Checking your sign-in status…')}</p>`);
+    return;
+  }
+  if (!state.auth.enabled) {
+    renderSignInFrame(t('邮箱登录暂不可用', 'Email sign-in is unavailable'),
+      `<div class="form-actions"><button class="button" type="button" data-action="account-retry-session">${t('重试', 'Try again')}</button></div>`);
+    return;
+  }
+  accountFlow ??= newAccountFlow();
+  if (accountFlow.step === 'code') showAuthCode(accountFlow, false, false);
+  else if (accountFlow.step === 'register') showAuthRegistration(accountFlow, false);
+  else showAuthEmail(accountFlow, false);
+}
+
+function resetSignIn(intent = null) {
+  if (modal.open) modal.close();
+  state.auth.account = null;
+  state.auth.legacyReviews = 0;
+  state.reviews = [];
+  state.reviewsStatus = 'loading';
+  reviewRequest++;
+  accountFlow = newAccountFlow(intent);
+  render();
+}
 
 function updateAccountButton() {
   const button = document.getElementById('header-account');
@@ -656,7 +753,26 @@ function loadAccountSession() {
   return accountSessionRequest;
 }
 
+async function initializeSession() {
+  state.auth.status = 'loading';
+  render();
+  await loadAccountSession();
+  if (state.auth.account && !catalogData) {
+    try {
+      await loadCoursebook();
+    } catch {
+      state.auth.status = 'content-error';
+    }
+  }
+  render();
+  if (state.auth.account && catalogData) void refreshReviews();
+}
+
 function accountDialog(title, body, focusId) {
+  if (signInRequired()) {
+    renderSignInFrame(title, body, focusId);
+    return;
+  }
   dialogFrame(title, `<div class="account-dialog">${body}</div>`);
   const target = focusId ? document.getElementById(focusId) : modal.querySelector('[data-action="close-modal"]');
   target?.focus();
@@ -667,35 +783,41 @@ function accountFormError() {
 }
 
 function currentAccountFlow(flow, form) {
-  return modal.open && accountFlow === flow && (!form || form.isConnected);
+  return accountFlow === flow && (modal.open || signInRequired()) && (!form || form.isConnected);
 }
 
-function showAuthEmail(flow) {
+function showAuthEmail(flow, focus = true) {
+  flow.step = 'email';
   accountDialog(t('用港科大邮箱登录', 'Sign in with HKUST email'),
-    `<p class="muted">${t('输入 @connect.ust.hk 邮箱，接收一次性验证码。', 'Enter your @connect.ust.hk email to receive a one-time code.')}</p>
+    `<p class="muted" id="account-email-help">${t('只需填写邮箱前缀，即可接收一次性验证码。', 'Enter the part before @ to receive a one-time code.')}</p>
     <form id="account-email-form" class="account-form">
-      <label class="field" for="account-email">${t('港科大学生邮箱', 'HKUST student email')}</label>
-      <input id="account-email" name="email" type="email" autocomplete="email" autocapitalize="none" spellcheck="false" maxlength="254" placeholder="name@connect.ust.hk" required value="${esc(flow.email)}">
+      <label class="field" for="account-email">${t('邮箱前缀', 'Email prefix')}</label>
+      <div class="email-prefix-field" dir="ltr">
+        <input id="account-email" name="email" type="text" inputmode="email" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="80" placeholder="name" required aria-describedby="account-email-help account-email-suffix" value="${esc(flow.prefix || flow.email.slice(0, -emailSuffix.length))}">
+        <span id="account-email-suffix">${emailSuffix}</span>
+      </div>
       ${accountFormError()}
       <div class="form-actions"><button class="button" type="submit">${t('发送验证码', 'Send code')}</button></div>
-    </form>`, 'account-email');
+    </form>`, focus ? 'account-email' : null);
 }
 
-function showAuthCode(flow, resent = false) {
+function showAuthCode(flow, resent = false, focus = true) {
+  if (resent) flow.code = '';
+  flow.step = 'code';
   accountDialog(t('验证邮箱', 'Verify your email'),
     `<p class="muted">${t('输入发送到下列邮箱的六位验证码。', 'Enter the six-digit code sent to this address.')}</p>
     <p class="account-email-line" dir="ltr">${esc(flow.email)}</p>
     ${resent ? `<p class="account-feedback" role="status">${t('验证码已重新发送。', 'A new code was sent.')}</p>` : ''}
     <form id="account-code-form" class="account-form">
       <label class="field" for="account-code">${t('验证码', 'Verification code')}</label>
-      <input id="account-code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required>
+      <input id="account-code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required value="${esc(flow.code)}">
       ${accountFormError()}
       <div class="form-actions">
         <button class="button ghost" type="button" data-action="account-change-email">${t('更换邮箱', 'Change email')}</button>
         <button class="button" type="submit">${t('验证', 'Verify')}</button>
         <button class="button secondary" type="submit" value="resend" formnovalidate>${t('重发验证码', 'Resend code')}</button>
       </div>
-    </form>`, 'account-code');
+    </form>`, focus ? 'account-code' : null);
 }
 
 function accountHandleField(handle = '') {
@@ -704,21 +826,22 @@ function accountHandleField(handle = '') {
     <p id="account-handle-help" class="muted small">${t('最多 40 个字符，例如 2026、Amy 或小林。', 'Use up to 40 characters, such as 2026, Amy, or 小林.')}</p>`;
 }
 
-function showAuthRegistration(flow) {
+function showAuthRegistration(flow, focus = true) {
+  flow.step = 'register';
   accountDialog(t('设置你的账户', 'Set up your account'),
     `<p class="muted">${t('选择一个专属 ID。邮箱、专属 ID 和显示名称只在你的账户中查看，点评会匿名显示。', 'Choose a unique ID for your account. Your email, unique ID and display name stay in your account. Reviews appear anonymously.')}</p>
     <p class="account-email-line" dir="ltr">${esc(flow.email)}</p>
     <form id="account-register-form" class="account-form">
-      ${accountHandleField()}
+      ${accountHandleField(flow.handle)}
       <label class="field" for="account-display-name">${t('显示名称（选填）', 'Display name (optional)')}</label>
-      <input id="account-display-name" name="displayName" type="text" autocomplete="off" maxlength="80" aria-describedby="account-display-name-help">
+      <input id="account-display-name" name="displayName" type="text" autocomplete="off" maxlength="80" aria-describedby="account-display-name-help" value="${esc(flow.displayName)}">
       <p id="account-display-name-help" class="muted small">${t('最多 40 个字符。', 'Up to 40 characters.')}</p>
       ${accountFormError()}
       <div class="form-actions">
         <button class="button ghost" type="button" data-action="account-change-email">${t('重新验证邮箱', 'Verify email again')}</button>
         <button class="button" type="submit">${t('创建账户', 'Create account')}</button>
       </div>
-    </form>`, 'account-handle');
+    </form>`, focus ? 'account-handle' : null);
 }
 
 function bindingSummary(result) {
@@ -804,20 +927,20 @@ async function showAccountEntry(flow) {
   }
   if (!state.auth.enabled) {
     accountDialog(t('邮箱登录暂未开放', 'Email sign-in is unavailable'),
-      `<p class="muted">${t('你可以继续浏览课程、课表和点评。', 'You can still browse courses, schedules and reviews.')}</p>`);
+      `<div class="form-actions"><button class="button" type="button" data-action="account-retry-session">${t('重试', 'Try again')}</button></div>`);
     return;
   }
   showAuthEmail(flow);
 }
 
 function openAccount(intent = null) {
-  accountFlow = { email: '', registrationToken: '', intent, bindResult: null };
+  accountFlow = newAccountFlow(intent);
   void showAccountEntry(accountFlow);
 }
 
 function accountFailure(error) {
   const messages = {
-    invalid_email: ['请输入有效的 @connect.ust.hk 邮箱。', 'Enter a valid @connect.ust.hk address.'],
+    invalid_email: ['请输入有效的港科大邮箱前缀。', 'Enter a valid HKUST email prefix.'],
     auth_unavailable: ['邮箱登录暂不可用，请稍后再试。', 'Email sign-in is unavailable. Try again later.'],
     code_rate_limited: ['请求过于频繁，请稍后再试。', 'Too many requests. Try again later.'],
     code_delivery_failed: ['验证码发送失败，请稍后再试。', 'The code could not be sent. Try again later.'],
@@ -836,17 +959,29 @@ function accountFailure(error) {
 }
 
 async function finishAccountLogin(account, flow, form) {
+  const shouldResume = currentAccountFlow(flow, form);
   state.auth = { ...state.auth, account, status: 'ready' };
   flow.registrationToken = '';
+  flow.code = '';
+  try {
+    await loadCoursebook();
+  } catch {
+    state.auth.status = 'content-error';
+    render();
+    return;
+  }
+  if (!state.auth.account) return;
   await refreshReviews({ renderPage: false });
   render();
+  if (!state.auth.account) return;
   notify(t('已登录', 'Signed in'));
-  if (!currentAccountFlow(flow, form)) return;
+  if (!shouldResume || accountFlow !== flow) return;
   if (flow.intent && resumeReviewAction(flow.intent)) return;
   const handleDraft = flow.handleDraft;
   flow.handleDraft = null;
   if (handleDraft?.email === account.email) return showAccountHandle(flow, handleDraft.handle);
-  showAccountProfile(flow);
+  accountFlow = null;
+  main.focus({ preventScroll: true });
 }
 
 async function saveAccountHandle(handle, flow, form) {
@@ -885,8 +1020,15 @@ async function handleAccountSubmit(event) {
   try {
     if (form.id === 'account-email-form' || (form.id === 'account-code-form' && event.submitter?.value === 'resend')) {
       const resend = form.id === 'account-code-form';
-      const email = resend ? flow.email : String(values.get('email') || '').trim().toLowerCase();
-      if (!/^[^@\s]+@connect\.ust\.hk$/.test(email)) throw Object.assign(new Error('Invalid email'), { code: 'invalid_email' });
+      let email = flow.email;
+      if (!resend) {
+        const prefix = emailPrefix(values.get('email'));
+        if (!emailPrefixPattern.test(prefix) || prefix.includes('..')) {
+          throw Object.assign(new Error('Invalid email'), { code: 'invalid_email' });
+        }
+        flow.prefix = prefix;
+        email = prefix + emailSuffix;
+      }
       await api('/api/auth/code', { method: 'POST', data: { email } });
       flow.email = email;
       if (currentAccountFlow(flow, form)) showAuthCode(flow, resend);
@@ -897,6 +1039,7 @@ async function handleAccountSubmit(event) {
         await finishAccountLogin(result.account, flow, form);
       } else if (typeof result.registrationToken === 'string' && result.registrationToken) {
         if (currentAccountFlow(flow, form)) {
+          flow.code = '';
           flow.registrationToken = result.registrationToken;
           showAuthRegistration(flow);
         }
@@ -920,22 +1063,18 @@ async function handleAccountSubmit(event) {
       else notify(bindingSummary(flow.bindResult));
     } else {
       await api('/api/auth/logout', { method: 'POST', data: {} });
-      state.auth.account = null;
-      await refreshReviews({ renderPage: false });
-      if (currentAccountFlow(flow, form)) modal.close();
-      render();
+      resetSignIn();
       notify(t('已退出登录', 'Signed out'));
     }
   } catch (error) {
     if (currentAccountFlow(flow, form)) {
       if (form.id === 'account-handle-form' && (error.code === 'sign_in_required' || error.status === 401)) {
-        if (state.auth.account === handleBeforeSubmit) state.auth.account = null;
-        flow.email = handleBeforeSubmit?.email || '';
-        flow.handleDraft = { email: flow.email, handle: String(values.get('handle') || '') };
-        updateAccountButton();
-        void refreshReviews({ renderPage: false });
-        showAuthEmail(flow);
-        const signInError = modal.querySelector('#account-email-form .form-error');
+        if (state.auth.account !== handleBeforeSubmit) return;
+        resetSignIn();
+        accountFlow.email = handleBeforeSubmit?.email || '';
+        accountFlow.handleDraft = { email: accountFlow.email, handle: String(values.get('handle') || '') };
+        showAuthEmail(accountFlow);
+        const signInError = main.querySelector('#account-email-form .form-error');
         signInError.textContent = accountFailure({ code: 'sign_in_required' });
         signInError.hidden = false;
         return;
@@ -950,7 +1089,7 @@ async function handleAccountSubmit(event) {
 
 function courseOptionGroups(selected) {
   return terms.map(term => `<optgroup label="${termName(term)} ${term === 'spring' ? '2027' : '2026'}">
-    ${courses.filter(course => course.term === term).map(course =>
+    ${catalogData.courses.filter(course => course.term === term).map(course =>
       `<option value="${codeOf(course.key)}" ${selected === course.key ? 'selected' : ''}>${codeOf(course.code)} · ${esc(course.title)}</option>`
     ).join('')}</optgroup>`).join('');
 }
@@ -1082,9 +1221,7 @@ modal.addEventListener('submit', async event => {
     await refreshReviews();
   } catch (error) {
     if (!isOffline && (error.status === 401 || error.code === 'sign_in_required')) {
-      state.auth.account = null;
-      updateAccountButton();
-      openAccount(form.id === 'review-form' ? { action: id ? 'edit-review' : 'write-review', id, code: reviewData?.code, draft: reviewData } :
+      resetSignIn(form.id === 'review-form' ? { action: id ? 'edit-review' : 'write-review', id, code: reviewData?.code, draft: reviewData } :
         { action: form.id === 'delete-form' ? 'delete-review' : 'report-review', id, draft: formData.get('reason') });
       return;
     }
@@ -1095,15 +1232,33 @@ modal.addEventListener('submit', async event => {
   }
 });
 
-modal.addEventListener('submit', handleAccountSubmit);
+document.addEventListener('submit', handleAccountSubmit);
 modal.addEventListener('close', () => {
-  if (!modal.open) accountFlow = null;
+  if (!modal.open && !signInRequired()) accountFlow = null;
 });
 
+function emailPrefix(value) {
+  const address = String(value || '').trim().toLowerCase();
+  return address.endsWith(emailSuffix) ? address.slice(0, -emailSuffix.length) : address;
+}
+
 document.addEventListener('input', event => {
-  if (event.target.id === 'course-search') {
-    state.filter.q = event.target.value;
+  const { id, value } = event.target;
+  if (id === 'course-search') {
+    state.filter.q = value;
     updateCourseResults();
+  } else if (accountFlow && id === 'account-email') {
+    accountFlow.prefix = value;
+    if (value.trim().toLowerCase().endsWith(emailSuffix)) {
+      accountFlow.prefix = emailPrefix(value);
+      event.target.value = accountFlow.prefix;
+    }
+  } else if (accountFlow && id === 'account-code') {
+    accountFlow.code = value;
+  } else if (accountFlow && id === 'account-handle') {
+    accountFlow.handle = value;
+  } else if (accountFlow && id === 'account-display-name') {
+    accountFlow.displayName = value;
   }
 });
 
@@ -1158,12 +1313,12 @@ document.addEventListener('click', async event => {
   if (action === 'account-open') {
     openAccount();
     return;
-  } else if (action === 'account-retry-session' && accountFlow) {
-    state.auth.status = 'loading';
-    void showAccountEntry(accountFlow);
+  } else if (action === 'account-retry-session') {
+    void initializeSession();
     return;
   } else if (action === 'account-change-email' && accountFlow) {
     accountFlow.registrationToken = '';
+    accountFlow.code = '';
     showAuthEmail(accountFlow);
     return;
   } else if (action === 'account-prepare-bind' && accountFlow) {
@@ -1272,6 +1427,10 @@ window.addEventListener('hashchange', () => {
 });
 
 applyRouteTerm();
-render();
-if (!isOffline) void loadAccountSession();
-refreshReviews();
+if (isOffline) {
+  indexCoursebook();
+  render();
+  void refreshReviews();
+} else {
+  void initializeSession();
+}

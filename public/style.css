@@ -276,6 +276,18 @@ dialog::backdrop { background: #0e2428a5; }
 .account-form > input { width: 100%; min-width: 0; min-height: 44px; padding: .55rem .68rem; border: 1px solid #cbdcd4; border-radius: 9px; background: #fff; color: var(--ink); }
 .account-form > .field:not(:first-child) { margin-top: .25rem; }
 .account-form > .form-actions { margin-top: .45rem; }
+.auth-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 18px; min-height: 72px; padding-block: 12px; }
+main.auth-shell { display: grid; place-content: center; width: min(100% - 32px, 560px); min-height: calc(100svh - 73px); padding: 40px 0 56px; }
+.auth-card { min-width: 0; width: 100%; padding: clamp(20px, 5vw, 40px); border: 1px solid var(--line); border-radius: var(--radius); background: var(--paper); box-shadow: var(--shadow); }
+.auth-card h1 { font-size: clamp(1.65rem, 4vw, 2.2rem); letter-spacing: -.033em; }
+.auth-card .account-form { margin-top: .65rem; }
+.auth-card .form-actions { flex-wrap: wrap; }
+.auth-information { display: grid; gap: .45rem; padding-top: 1rem; margin-top: .45rem; border-top: 1px solid var(--line); color: var(--muted); font-size: .875rem; line-height: 1.55; }
+.email-prefix-field { display: flex; min-height: 46px; min-width: 0; align-items: stretch; border: 1px solid #cbdcd4; border-radius: 9px; background: var(--paper); }
+.email-prefix-field:focus-within { outline: 3px solid #4a9077; outline-offset: 2px; }
+.email-prefix-field input { flex: 1 1 0%; width: 0; min-width: 0; padding: .55rem .68rem; border: 0; border-radius: 9px 0 0 9px; color: var(--ink); background: transparent; }
+.email-prefix-field input:focus { outline: none; }
+.email-prefix-field span { display: grid; place-items: center; flex: 0 0 auto; padding-inline: clamp(.4rem, 2.5vw, .75rem); border-left: 1px solid var(--line); border-radius: 0 8px 8px 0; color: var(--muted); background: var(--soft); white-space: nowrap; font-size: clamp(.75rem, 3vw, .88rem); }
 .account-email-line { overflow-wrap: anywhere; color: var(--sea); font-weight: 720; }
 #account-code { max-width: 12rem; font-family: ui-monospace, monospace; font-variant-numeric: tabular-nums; letter-spacing: .14em; }
 .account-details { margin: 0; padding: .5rem .85rem; border: 1px solid var(--line); border-radius: 12px; background: #fafcfb; }
