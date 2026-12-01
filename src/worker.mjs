@@ -9,6 +9,7 @@ const reviewFields = `id, code, section, rating, workload, difficulty, assessmen
                      body, created_at, updated_at`;
 const reviewPath = /^\/api\/reviews\/([a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12})(\/report)?$/;
 const maximumRequestBytes = 16000;
+const signInAssets = new Set(['/index.html', '/app.mjs', '/i18n.mjs', '/style.css', '/favicon.png']);
 
 class RequestError extends Error {
   constructor(status, code, message) {
@@ -44,11 +45,15 @@ async function session(request) {
   return { hash: hex(new Uint8Array(digest)) };
 }
 
-async function reviewOwner(request, db, required = true) {
+async function requireAccount(request, db) {
   const account = await accountSession(request, db);
-  if (account) return `account:${account.id}`;
-  if (required) throw new RequestError(401, 'sign_in_required', 'Sign in with your HKUST email.');
-  return null;
+  if (!account) throw new RequestError(401, 'sign_in_required', 'Sign in with your HKUST email.');
+  return account;
+}
+
+async function reviewOwner(request, db) {
+  const account = await requireAccount(request, db);
+  return `account:${account.id}`;
 }
 
 async function readJson(request) {
@@ -132,7 +137,7 @@ function formatReview(row, mine = Boolean(row.mine)) {
 }
 
 async function listReviews(request, db) {
-  const owner = await reviewOwner(request, db, false);
+  const owner = await reviewOwner(request, db);
   const { results } = await db.prepare(`
     SELECT ${reviewFields}, owner_hash = ? AS mine
     FROM reviews
@@ -231,13 +236,16 @@ async function handleApi(request, env, url) {
   return methodNotAllowed('PATCH, DELETE');
 }
 
-function serveAsset(method, pathname) {
+async function serveAsset(request, env, pathname) {
+  const { method } = request;
   if (method !== 'GET' && method !== 'HEAD') {
     return new Response('Method not allowed', { status: 405, headers: { allow: 'GET, HEAD' } });
   }
   const key = pathname === '/' ? '/index.html' : pathname;
   const asset = Object.hasOwn(assets, key) ? assets[key] : null;
   if (!asset) return new Response(method === 'HEAD' ? null : 'Page not found', { status: 404 });
+  const requiresAccount = !signInAssets.has(key);
+  if (requiresAccount) await requireAccount(request, env.DB);
   let body = null;
   if (method === 'GET') {
     body = asset.encoding === 'base64' ? Uint8Array.from(atob(asset.body), (c) => c.charCodeAt(0)) : asset.body;
@@ -245,7 +253,8 @@ function serveAsset(method, pathname) {
   return new Response(body, {
     headers: {
       'content-type': asset.type,
-      'cache-control': 'private, no-cache',
+      'cache-control': requiresAccount ? 'private, no-store' : 'private, no-cache',
+      ...(requiresAccount ? { vary: 'Cookie' } : {}),
       'referrer-policy': 'strict-origin-when-cross-origin',
       'x-content-type-options': 'nosniff',
     },
@@ -255,8 +264,8 @@ function serveAsset(method, pathname) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    if (!url.pathname.startsWith('/api/')) return serveAsset(request.method, url.pathname);
     try {
+      if (!url.pathname.startsWith('/api/')) return await serveAsset(request, env, url.pathname);
       return await handleApi(request, env, url);
     } catch (error) {
       if (error instanceof RequestError) return json({ error: error.message, code: error.code }, { status: error.status });
