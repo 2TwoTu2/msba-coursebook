@@ -11,6 +11,8 @@ const isOffline = typeof offlineReviews === 'function';
 // The offline exporter embeds these modules in the standalone file.
 let catalogData = isOffline ? { courses, locations, catalogNotes, catalogSources, facultyProfiles, msbaFacultyDirectory } : null;
 let planningViews = isOffline ? { renderPlanner, renderCompare } : null;
+let reviewEditorViews = isOffline ? { renderReviewEditor, renderReviewMarkdown, reviewEditorTopics } : null;
+let globalSearchViews = isOffline ? { renderGlobalSearchDialog, renderGlobalSearchPage, renderGlobalSearchTrigger, globalSearchHref, globalSearchTypes } : null;
 const courseIndex = new Map();
 const emailSuffix = '@connect.ust.hk';
 const emailPrefixPattern = /^[a-z0-9](?:[a-z0-9._-]{0,62}[a-z0-9])?$/;
@@ -55,11 +57,15 @@ function indexCoursebook() {
 async function loadCoursebook() {
   if (!catalogData) {
     // Fetch the gated data and views only after the server has confirmed the session.
-    [catalogData, planningViews] = await Promise.all([import('./catalog.mjs'), import('./planner.mjs')]);
-    const plannerStyles = document.createElement('link');
-    plannerStyles.rel = 'stylesheet';
-    plannerStyles.href = '/planner.css';
-    document.head.append(plannerStyles);
+    [catalogData, planningViews, reviewEditorViews, globalSearchViews] = await Promise.all([
+      import('./catalog.mjs'), import('./planner.mjs'), import('./review-editor.mjs'), import('./global-search.mjs'),
+    ]);
+    for (const href of ['/planner.css', '/review-editor.css', '/global-search.css']) {
+      const stylesheet = document.createElement('link');
+      stylesheet.rel = 'stylesheet';
+      stylesheet.href = href;
+      document.head.append(stylesheet);
+    }
   }
   indexCoursebook();
 }
@@ -88,6 +94,7 @@ const weekday = day => t(
   ['', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][day] || ''
 );
 const termName = term => term === 'spring' ? t('春季', 'Spring') : t('秋季', 'Fall');
+const offeringTermName = term => `${termName(term)} ${term === 'fall' ? '2026' : '2027'}`;
 function halfName(half, term) {
   if (!half) return t('全学期', 'Full term');
   const halfLabel = half === 1 ? t('上半学期', 'First half') : t('下半学期', 'Second half');
@@ -103,9 +110,13 @@ function persist() {
 }
 
 function targetRoute() {
-  const [page, item] = location.hash.replace(/^#\/?/, '').split('/');
+  const hash = location.hash.replace(/^#\/?/, '');
+  const queryStart = hash.indexOf('?');
+  const path = queryStart === -1 ? hash : hash.slice(0, queryStart);
+  const params = new URLSearchParams(queryStart === -1 ? '' : hash.slice(queryStart + 1));
+  const [page, item] = path.split('/');
   const id = item && /^[A-Za-z0-9-]{1,65}$/.test(item) ? item.toUpperCase() : '';
-  return { page: page || 'home', id };
+  return { page: page || 'home', id, params };
 }
 
 const mark = '<span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>';
@@ -124,6 +135,7 @@ function renderHeader(active) {
     <nav class="main-nav" aria-label="${t('主导航', 'Main navigation')}">${nav.map(([key, href, zh, en]) =>
       `<a href="${href}" ${active === key ? 'aria-current="page"' : ''}>${t(zh, en)}</a>`).join('')}</nav>
     <div class="header-tools">${isOffline ? `<span class="tag offline-badge">${t('离线版', 'Offline')}</span>` : ''}<span class="header-cohort">2026–27 · Full-time</span>
+      ${globalSearchViews.renderGlobalSearchTrigger(t)}
       ${languageSelect()}
       <button type="button" id="header-account" class="button secondary header-account" data-action="account-open" aria-haspopup="dialog" aria-label="${accountButtonLabel()}">
         <span class="account-icon" aria-hidden="true"></span><span class="header-account-label">${accountButtonLabel()}</span>
@@ -469,11 +481,12 @@ function reviewCard(review, inCourse = false) {
       ${review.updatedAt ? `<span>${t('已编辑', 'Edited')}</span>` : ''}
       ${course ? `<span class="tag">${termName(course.term)}</span>` : ''}
       ${review.section ? `<span class="tag">${esc(review.section)}</span>` : ''}
+      ${review.grade ? `<span class="tag">${t('成绩', 'Grade')} · ${esc(review.grade)}</span>` : ''}
       ${review.workload != null ? `<span class="tag">${t(`每周 ${review.workload} 小时`, `${review.workload} h/week`)}</span>` : ''}
       ${review.difficulty != null ? `<span class="tag">${t(`难度 ${review.difficulty}/5`, `Difficulty ${review.difficulty}/5`)}</span>` : ''}
       ${assessments[review.assessment] ? `<span class="tag">${t(...assessments[review.assessment])}</span>` : ''}
     </div>
-    <p>${esc(review.body)}</p>
+    <div class="review-markdown">${reviewEditorViews.renderReviewMarkdown(review.body, esc)}</div>
     <div class="actions">
       ${review.mine ? `<button class="button secondary tiny" data-action="edit-review" data-id="${esc(review.id)}">${t('编辑', 'Edit')}</button>
         <button class="button ghost tiny" data-action="delete-review" data-id="${esc(review.id)}">${t('删除', 'Delete')}</button>` :
@@ -540,6 +553,24 @@ function community() {
     ${reviewsList(reviews, state.reviewFilter.code === 'all' ? '' : state.reviewFilter.code)}`;
 }
 
+function reviewPermalink(id) {
+  const review = state.reviews.find(item => item.id.toUpperCase() === id);
+  const content = review || state.reviewsStatus !== 'ready'
+    ? reviewsList(review ? [review] : [])
+    : empty(t('找不到这条点评', 'Review not found'), '');
+  return `<section><div class="page-intro"><a class="text-link" href="#/reviews">← ${t('全部点评', 'All reviews')}</a>
+    <h1>${t('同学点评', 'Student review')}</h1></div>${content}</section>`;
+}
+
+function searchPage({ id, params }) {
+  return globalSearchViews.renderGlobalSearchPage({
+    t, esc, query: params.get('q') || '', type: id.toLowerCase(), courses: catalogData.courses,
+    facultyProfiles: catalogData.facultyProfiles, reviews: state.reviews,
+    reviewsStatus: state.reviewsStatus, normalize: normalizeSearch,
+    reviewHref: review => `#/reviews/${encodeURIComponent(review.id)}`,
+  });
+}
+
 function sources() {
   return `<section class="page-intro"><span class="eyebrow">MSBA COURSEBOOK</span><h1>${t('数据来源与社区规则', 'Sources and community guidelines')}</h1></section>
     <div class="sources">
@@ -555,7 +586,7 @@ function sources() {
         · ${t('已缩放并按屏幕裁切', 'Resized and cropped to fit')}</p>
       </section>
       <section class="panel"><h2>${t('点评怎么写', 'Writing a review')}</h2>
-        <p>${t('请点评亲自上过的课，尽量写具体课堂、作业、考试或组队经历。公开点评显示为匿名，点评表单不收姓名、学号或成绩。', 'Review courses you attended and describe specific experiences with classes, assignments, exams, or group work. Reviews display anonymously. The form does not collect names, student IDs, or grades.')}</p>
+        <p>${t('请点评亲自上过的课，尽量写具体课堂、作业、考试或组队经历。点评以匿名方式展示，选填的成绩也会随点评显示。请避免在正文透露姓名或学号。', 'Review courses you attended and describe specific experiences with classes, assignments, exams, or group work. Reviews appear anonymously, along with any grade you choose to include. Keep names and student IDs out of the review.')}</p>
         <p>${isOffline ? t('离线版的点评可在当前浏览器编辑或删除。', 'You can edit or delete offline reviews in this browser.') :
           t('使用港科大学生邮箱登录后，可以发表、编辑、删除自己的点评或举报问题。旧点评可在原浏览器登录后绑定到你的账户。邮箱、专属 ID 和显示名称只在账户中查看。', 'Sign in with your HKUST student email to post, edit or delete your own reviews, or report a review. You can link earlier reviews from their original browser after signing in. Your email, unique ID and display name are visible in your account.')}</p>
       </section>
@@ -582,10 +613,11 @@ function render({ navigate = false } = {}) {
     renderSignIn();
     return;
   }
-  const { page, id } = targetRoute();
+  const route = targetRoute();
+  const { page, id } = route;
   main.classList.remove('auth-shell');
   footer.hidden = false;
-  renderHeader(page === 'course' ? 'courses' : page);
+  renderHeader(page === 'course' ? 'courses' : isReviewEditor(page) ? 'reviews' : page);
   renderCompareBar(page);
   let content;
   if (page === 'home') content = home();
@@ -593,7 +625,9 @@ function render({ navigate = false } = {}) {
   else if (page === 'course' && courseIndex.has(id)) content = courseDetail(courseIndex.get(id));
   else if (page === 'plan') content = planningViews.renderPlanner({ plan: state.plan, lang: state.lang, term: state.planTerm });
   else if (page === 'compare') content = planningViews.renderCompare({ compare: state.compare, lang: state.lang, reviews: state.reviews });
-  else if (page === 'reviews') content = community();
+  else if (page === 'reviews') content = id ? reviewPermalink(id) : community();
+  else if (isReviewEditor(page)) content = reviewEditorPage(route);
+  else if (page === 'search') content = searchPage(route);
   else if (page === 'sources') content = sources();
   else content = empty(t('找不到这个页面', 'Page not found'), t('回到目录继续查课。', 'Go back to the catalog to browse courses.'), `<a class="button" href="#/courses">${t('课程目录', 'Courses')}</a>`);
   main.innerHTML = content;
@@ -653,9 +687,15 @@ async function refreshReviews({ renderPage = true } = {}) {
     }
     state.reviewsStatus = 'error';
   }
-  if (renderPage && !modal.open) {
-    const search = document.activeElement?.id === 'course-search';
-    if (!search) render();
+  if (!renderPage || document.getElementById('review-form')) return;
+  const searchResults = document.getElementById('global-search-results');
+  if (searchResults && targetRoute().id === 'REVIEWS') {
+    const fragment = document.createElement('template');
+    fragment.innerHTML = searchPage(targetRoute());
+    searchResults.replaceWith(fragment.content.querySelector('#global-search-results'));
+  } else if ((!modal.open || modal.querySelector('#global-search-form')) &&
+      document.activeElement?.id !== 'course-search' && targetRoute().page !== 'search') {
+    render();
   }
 }
 
@@ -1094,44 +1134,126 @@ function courseOptionGroups(selected) {
     ).join('')}</optgroup>`).join('');
 }
 
-function courseOptions(code) {
-  return `<option value="">${t('请选择课程', 'Choose a course')}</option>` + courseOptionGroups(code);
-}
-
-function sectionOptions(code, selected) {
-  return `<option value="">${t('不显示班次', 'Do not show section')}</option>` +
-    (courseIndex.get(code)?.sections || []).map(section =>
-      `<option value="${esc(section.id)}" ${selected === section.id ? 'selected' : ''}>${esc(section.id)} · ${section.day ? `${weekday(section.day)} ${esc(section.start)}` : t('按日期上课', 'Classes by date')}</option>`).join('');
-}
-
 function optionList(map, selected, none = t('不填', 'Optional')) {
   return `<option value="">${none}</option>` + Object.entries(map).map(([value, label]) =>
     `<option value="${esc(value)}" ${String(selected ?? '') === value ? 'selected' : ''}>${label}</option>`).join('');
 }
-const scale = () => Object.fromEntries(Array.from({ length: 5 }, (_, i) => [i + 1, String(i + 1)]));
+
+let reviewDraft = null;
+let reviewDraftRoute = '';
+const isReviewEditor = page => page === 'write-review' || page === 'edit-review';
+
+function instructorForReview(course, sectionId) {
+  if (!course) return '';
+  const section = course.sections.find(item => item.id === sectionId);
+  const names = [...new Set((section ? [section] : course.sections).map(item => instructorName(item.teacher)).filter(Boolean))];
+  return names.length ? names.join(' · ') : teacherPending();
+}
+
+function reviewEditorPage({ page, id, params }) {
+  const editing = page === 'edit-review';
+  const review = editing ? state.reviews.find(item => item.id.toUpperCase() === id && item.mine) : null;
+  if (editing && !review) {
+    if (state.reviewsStatus === 'error') return empty(t('点评暂时无法加载', 'Reviews could not load'), '', retryButton());
+    return state.reviewsStatus === 'loading' ? empty(t('正在读取点评', 'Loading reviews'), '') :
+      empty(t('无法编辑这条点评', 'This review cannot be edited'), '', `<a class="button" href="#/reviews">${t('返回点评', 'Back to reviews')}</a>`);
+  }
+  const draft = reviewDraftRoute === location.hash ? reviewDraft : null;
+  const course = courseIndex.get(review?.code || draft?.code || id);
+  const existingReview = !editing && course ? state.reviews.find(item => item.mine && item.code === course.key) : null;
+  const fromCourse = params.get('from') === 'course' && course;
+  const offeringTerm = course ? offeringTermName(course.term) : '';
+  const courseOptions = catalogData.courses.map(item => ({ value: item.key, label: `${item.code} · ${item.title} · ${offeringTermName(item.term)}` }));
+  return reviewEditorViews.renderReviewEditor({
+    t, esc, course, courses: courseOptions, review, draft,
+    editHref: existingReview ? `#/edit-review/${existingReview.id}${fromCourse ? '?from=course' : ''}` : '',
+    allowCourseChange: !editing && !id,
+    terms: course ? [{ value: course.term, label: offeringTerm }] : [],
+    courseTerm: course?.term, termLabel: offeringTerm,
+    instructorName: instructorForReview(course, (draft ?? review)?.section), weekday, assessments, isOffline,
+    backHref: fromCourse ? `#/course/${course.key}` : '#/reviews',
+    backLabel: fromCourse ? t('返回课程', 'Back to course') : t('返回点评', 'Back to reviews'),
+  });
+}
+
+function reviewFormValues(form) {
+  const data = new FormData(form);
+  const workload = data.get('workload');
+  return {
+    code: data.get('code') ?? form.dataset.code ?? '',
+    section: data.get('section') || null,
+    rating: Number(data.get('rating')),
+    grade: String(data.get('grade') || '').trim() || null,
+    workload: workload == null || workload === '' ? null : Number(workload),
+    difficulty: data.get('difficulty') ? Number(data.get('difficulty')) : null,
+    assessment: data.get('assessment') || null,
+    body: String(data.get('body') || ''),
+  };
+}
 
 function openReview(code = '', review = null, draft = null) {
-  if (!review && code) review = state.reviews.find(item => item.code === code && item.mine) || null;
-  const fields = draft ?? review;
-  const effectiveCode = review?.code || code;
-  const course = courseIndex.get(effectiveCode);
-  dialogFrame(review ? t('编辑点评', 'Edit your review') : t('写课程点评', 'Write a course review'),
-    `<p class="muted small">${(isOffline ? t('这条点评仅保存在当前浏览器，显示为匿名同学。', 'Saved in this browser and displayed anonymously.') :
-      t('仅点评你修读过的课程。发布后显示为匿名同学。', 'Review a course you attended. Your review is displayed anonymously.'))}</p>
-    <form id="review-form" data-id="${esc(review?.id || '')}" data-code="${codeOf(effectiveCode)}">
-      <div class="form-grid">
-        ${course ? `<div class="field full"><span>${t('课程', 'Course')}</span><span class="code">${codeOf(course.code)} · ${esc(course.title)} · ${termName(course.term)}</span></div>` :
-          `<label class="field full">${t('课程', 'Course')}<select id="form-course" name="code" required>${courseOptions('')}</select></label>`}
-        <label class="field">${t('班次（选填）', 'Section (optional)')}<select id="form-section" name="section">${sectionOptions(effectiveCode, fields?.section)}</select></label>
-        <label class="field">${t('总体评分', 'Overall rating')}<select name="rating" required>${optionList(scale(), fields?.rating, t('选择 1–5 星', 'Choose 1–5 stars'))}</select></label>
-        <label class="field">${t('每周课外小时（选填）', 'Hours outside class / week')}<input name="workload" inputmode="numeric" type="number" min="0" max="40" step="1" value="${esc(fields?.workload)}"></label>
-        <label class="field">${t('课程难度（选填）', 'Difficulty (optional)')}<select name="difficulty">${optionList(scale(), fields?.difficulty)}</select></label>
-        <label class="field full">${t('主要考核（选填）', 'Main assessment (optional)')}<select name="assessment">${optionList(Object.fromEntries(Object.entries(assessments).map(([key, label]) => [key, t(...label)])), fields?.assessment)}</select></label>
-        <label class="field full">${t('修读体验', 'Your experience')}<textarea name="body" required minlength="10" maxlength="1600" placeholder="${t('可以写课程需要什么基础，作业或组队有多重，以及实际学到了什么。', 'What background helped? How much work was there? What did you learn or build?')}">${esc(fields?.body)}</textarea></label>
-      </div>
-      <p class="form-error" role="alert" hidden></p>
-      <div class="form-actions"><button type="button" class="button secondary" data-action="close-modal">${t('取消', 'Cancel')}</button><button type="submit" class="button">${review ? t('保存修改', 'Save changes') : (isOffline ? t('保存点评', 'Save review') : t('发布点评', 'Post review'))}</button></div>
-    </form>`);
+  review ??= state.reviews.find(item => item.code === code && item.mine);
+  const current = targetRoute();
+  const fromCourse = current.page === 'course' || current.params.get('from') === 'course';
+  const route = review ? `#/edit-review/${review.id}` : code ? `#/write-review/${code}` : '#/write-review';
+  const href = route + (fromCourse ? '?from=course' : '');
+  reviewDraft = draft;
+  reviewDraftRoute = href;
+  if (location.hash === href) render();
+  else location.hash = href;
+}
+
+function updateReviewPreview(value) {
+  const preview = document.getElementById('review-preview');
+  const count = document.getElementById('review-character-count');
+  if (!preview || !count) return;
+  const length = Array.from(value.trim()).length;
+  const limit = Number(count.dataset.limit);
+  count.textContent = `${length} / ${limit}`;
+  count.classList.toggle('invalid', length > limit);
+  preview.innerHTML = reviewEditorViews.renderReviewMarkdown(value, esc) || `<p class="muted">${esc(preview.dataset.empty)}</p>`;
+}
+
+function reviewHasContent(body) {
+  const templateHeadings = new Set(reviewEditorViews.reviewEditorTopics.flatMap(({ zh, en }) =>
+    [zh, translate('zh-Hant', zh, ''), en].map(label => `## ${label}`)));
+  const content = body.split('\n').filter(line => !templateHeadings.has(line.trim())).join('\n').trim();
+  return Array.from(content).length >= 10;
+}
+
+function insertReviewTemplate(heading) {
+  const body = document.getElementById('review-body');
+  if (!body || !heading) return;
+  const lines = body.value.split('\n');
+  const existing = lines.findIndex(line => line.trim() === heading);
+  if (existing >= 0) {
+    const position = lines.slice(0, existing + 1).join('\n').length;
+    body.focus();
+    body.setSelectionRange(position, position);
+    return;
+  }
+  const end = body.selectionEnd;
+  const before = body.value.slice(0, end);
+  const after = body.value.slice(end);
+  const prefix = before && !before.endsWith('\n\n') ? before.endsWith('\n') ? '\n' : '\n\n' : '';
+  const suffix = after ? '\n\n' : '\n';
+  body.setRangeText(`${prefix}${heading}${suffix}`, end, end, 'end');
+  body.focus();
+  updateReviewPreview(body.value);
+}
+
+function openGlobalSearch() {
+  if (signInRequired() || !globalSearchViews || modal.open) return;
+  const { page, id, params } = targetRoute();
+  const category = id.toLowerCase();
+  modal.innerHTML = globalSearchViews.renderGlobalSearchDialog({
+    t, esc, query: page === 'search' ? params.get('q') || '' : '',
+    type: page === 'search' && globalSearchViews.globalSearchTypes.includes(category) ? category : 'courses',
+  });
+  modal.showModal();
+  const input = document.getElementById('global-search-input');
+  input.focus();
+  input.select();
 }
 
 function openDelete(id) {
@@ -1178,6 +1300,8 @@ function resumeReviewAction({ action, code, id, draft }) {
 }
 
 function actionError(error) {
+  if (error.code === 'invalid_grade') return t('成绩最多可填写 32 个可见字符。', 'Enter up to 32 visible characters for the grade.');
+  if (error.code === 'review_text_required') return t('请在模板标题之外写至少 10 个字的点评。', 'Write at least 10 characters in addition to any template headings.');
   if (error.status === 409) return t('这项操作已经提交过。已有点评可以在课程页编辑。', 'This action was already submitted. You can edit an existing review on its course page.');
   if (error.status === 400 || error.status === 422) return t('请核对表单。正文需为 10–1600 字。', 'Check the form. Reviews must contain 10–1,600 characters.');
   if (error.status === 403 || error.status === 404) return t('当前浏览器无法执行这项操作。', 'This action is unavailable in the current browser.');
@@ -1185,31 +1309,45 @@ function actionError(error) {
   return t('暂时无法保存，请稍后再试。', 'Could not save. Please try again.');
 }
 
-modal.addEventListener('submit', async event => {
+document.addEventListener('submit', async event => {
   const form = event.target;
+  if (['global-search-form', 'global-search-page-form'].includes(form.id)) {
+    event.preventDefault();
+    const data = new FormData(form);
+    const query = String(data.get('query') || '').trim();
+    if (!query) return form.elements.query.focus();
+    if (modal.open) modal.close();
+    const href = globalSearchViews.globalSearchHref(query, data.get('type'));
+    if (location.hash === href) render({ navigate: true });
+    else location.hash = href;
+    return;
+  }
   if (!['review-form', 'delete-form', 'report-form'].includes(form.id)) return;
   event.preventDefault();
   const button = form.querySelector('[type="submit"]');
   const errorBox = form.querySelector('.form-error');
   const formData = new FormData(form);
   const id = form.dataset.id;
+  const submittedAt = location.hash;
   let reviewData;
   button.disabled = true;
   errorBox.hidden = true;
   try {
     if (form.id === 'review-form') {
-      const workload = formData.get('workload');
-      reviewData = {
-        code: form.dataset.code || formData.get('code'),
-        section: formData.get('section') || null,
-        rating: Number(formData.get('rating')),
-        workload: workload === '' ? null : Number(workload),
-        difficulty: formData.get('difficulty') ? Number(formData.get('difficulty')) : null,
-        assessment: formData.get('assessment') || null,
-        body: String(formData.get('body') || '').trim(),
-      };
-      await api(id ? `/api/reviews/${id}` : '/api/reviews', { method: id ? 'PATCH' : 'POST', data: reviewData });
+      reviewData = reviewFormValues(form);
+      reviewData.body = reviewData.body.trim();
+      if (!reviewHasContent(reviewData.body)) throw Object.assign(new Error('Missing review text'), { code: 'review_text_required' });
+      if (reviewData.grade && Array.from(reviewData.grade.normalize('NFC')).length > 32) {
+        throw Object.assign(new Error('Invalid grade'), { code: 'invalid_grade' });
+      }
+      const { review } = await api(id ? `/api/reviews/${id}` : '/api/reviews', { method: id ? 'PATCH' : 'POST', data: reviewData });
+      if (signInRequired()) return;
+      state.reviews = [review, ...state.reviews.filter(item => item.id !== review.id)];
       notify(id ? t('点评已更新', 'Review updated') : (isOffline ? t('点评已保存', 'Review saved') : t('点评已发布', 'Review posted')));
+      if (location.hash === submittedAt) location.hash = `#/reviews/${review.id}`;
+      else if (!document.getElementById('review-form')) render();
+      void refreshReviews();
+      return;
     } else if (form.id === 'delete-form') {
       await api(`/api/reviews/${id}`, { method: 'DELETE' });
       notify(t('点评已删除', 'Review deleted'));
@@ -1217,7 +1355,7 @@ modal.addEventListener('submit', async event => {
       await api(`/api/reviews/${id}/report`, { method: 'POST', data: { reason: formData.get('reason') } });
       notify(t('已收到举报', 'Report received'));
     }
-    modal.close();
+    if (modal.open) modal.close();
     await refreshReviews();
   } catch (error) {
     if (!isOffline && (error.status === 401 || error.code === 'sign_in_required')) {
@@ -1247,6 +1385,8 @@ document.addEventListener('input', event => {
   if (id === 'course-search') {
     state.filter.q = value;
     updateCourseResults();
+  } else if (id === 'review-body') {
+    updateReviewPreview(value);
   } else if (accountFlow && id === 'account-email') {
     accountFlow.prefix = value;
     if (value.trim().toLowerCase().endsWith(emailSuffix)) {
@@ -1265,6 +1405,11 @@ document.addEventListener('input', event => {
 document.addEventListener('change', event => {
   const control = event.target;
   if (control.id === 'locale-filter' && Object.hasOwn(locales, control.value)) {
+    const reviewForm = document.getElementById('review-form');
+    if (reviewForm) {
+      reviewDraft = reviewFormValues(reviewForm);
+      reviewDraftRoute = location.hash;
+    }
     state.lang = control.value;
     persist();
     render();
@@ -1280,7 +1425,14 @@ document.addEventListener('change', event => {
     state.detailReviewFilters.set(id, { ...state.detailReviewFilters.get(id), [detailReviewFields[control.id]]: control.value });
     updateCourseReviewBody(course, control.id);
   } else if (control.id === 'form-course') {
-    document.getElementById('form-section').innerHTML = sectionOptions(control.value, null);
+    reviewDraft = { ...reviewFormValues(control.form), section: null };
+    reviewDraftRoute = location.hash;
+    render();
+    document.getElementById(control.id)?.focus({ preventScroll: true });
+  } else if (control.id === 'form-section') {
+    const course = courseIndex.get(reviewFormValues(control.form).code);
+    const instructor = document.getElementById('review-editor-instructor');
+    if (instructor) instructor.textContent = instructorForReview(course, control.value);
   }
 });
 
@@ -1310,7 +1462,13 @@ document.addEventListener('click', async event => {
   if (!control) return;
   const { action, code, section, value, id } = control.dataset;
   const course = courseIndex.get(code);
-  if (action === 'account-open') {
+  if (action === 'global-search-open') {
+    openGlobalSearch();
+    return;
+  } else if (action === 'review-insert-template') {
+    insertReviewTemplate(control.dataset.template);
+    return;
+  } else if (action === 'account-open') {
     openAccount();
     return;
   } else if (action === 'account-retry-session') {
@@ -1422,6 +1580,7 @@ function applyRouteTerm() {
 
 window.addEventListener('hashchange', () => {
   if (modal.open) modal.close();
+  if (reviewDraftRoute !== location.hash) reviewDraft = null;
   applyRouteTerm();
   render({ navigate: true });
 });
