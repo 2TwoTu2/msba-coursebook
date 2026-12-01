@@ -64,6 +64,7 @@ assert.match(renderCompare({ compare: ['ISOM5580', 'SPRING-ISOM5580'], lang: 'en
   /#\/course\/ISOM5580[\s\S]+#\/course\/SPRING-ISOM5580/);
 assert.equal(translate('zh', '课程目录', 'Course catalog'), '课程目录');
 assert.equal(translate('zh-Hant', '课程目录', 'Course catalog'), '課程目錄');
+assert.equal(translate('zh-Hant', '邮箱前缀', 'Email prefix'), '郵箱前綴');
 assert.equal(translate('en', '课程目录', 'Course catalog'), 'Course catalog');
 assert.match(renderPlanner({ plan: { 'SPRING-ISOM5535': 'L1' }, lang: 'zh-Hant', term: 'spring' }), /課表學期[\s\S]+單次安排/);
 
@@ -145,12 +146,19 @@ async function registerAccount(registrationToken, profile) {
 const site = await request('/');
 assert.equal(site.status, 200);
 assert.match(await site.text(), /MSBA Coursebook/);
-for (const asset of ['/app.mjs', '/planner.mjs', '/i18n.mjs', '/style.css', '/planner.css', '/catalog.mjs', '/favicon.png']) {
+for (const asset of ['/app.mjs', '/i18n.mjs', '/style.css', '/favicon.png']) {
   assert.equal((await request(asset)).status, 200, asset);
 }
-const photo = await request('/cover.jpg');
-assert.equal(photo.headers.get('content-type'), 'image/jpeg');
-assert.deepEqual([...new Uint8Array(await photo.arrayBuffer()).slice(0, 2)], [255, 216]);
+const protectedAssets = ['/planner.mjs', '/planner.css', '/catalog.mjs', '/cover.jpg'];
+const forgedCookie = `${accountCookieName}=${'f'.repeat(64)}`;
+for (const path of [...protectedAssets, '/api/reviews']) {
+  for (const cookie of [undefined, forgedCookie]) {
+    const response = await expectResponse(path, { cookie }, 401);
+    assert.equal((await response.json()).code, 'sign_in_required');
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+  }
+}
+await expectResponse('/catalog.mjs', { method: 'HEAD' }, 401);
 
 const ownerProfile = { email: 'reviewer-one@connect.ust.hk', handle: 'coursebookone', displayName: 'Fixture One' };
 const otherProfile = {
@@ -259,7 +267,15 @@ async function checkHostedReviews({ owner, other, secondBrowser }) {
     code: 'ISOM5650', section: 'L1', rating: 4, workload: 3, difficulty: 3,
     assessment: 'mixed', body: 'Local integration fixture. This is not a student review.',
   };
-  assert.deepEqual(await listReviews(), []);
+  for (const asset of protectedAssets) {
+    const response = await expectResponse(asset, { cookie: owner }, 200);
+    assert.equal(response.headers.get('vary'), 'Cookie');
+    assert.equal(response.headers.get('cache-control'), 'private, no-store');
+  }
+  const photo = await expectResponse('/cover.jpg', { cookie: owner }, 200);
+  assert.equal(photo.headers.get('content-type'), 'image/jpeg');
+  assert.deepEqual([...new Uint8Array(await photo.arrayBuffer()).slice(0, 2)], [255, 216]);
+  assert.deepEqual(await listReviews(owner), []);
   await expectResponse('/api/reviews', { method: 'POST', data, cookie: owner, site: 'https://outside.test' }, 403);
   const noSignIn = await expectResponse('/api/reviews', { method: 'POST', data }, 401);
   assert.equal((await noSignIn.json()).code, 'sign_in_required');
@@ -267,7 +283,7 @@ async function checkHostedReviews({ owner, other, secondBrowser }) {
   const { review } = await created.json();
   assert.equal(review.mine, true);
   await expectResponse('/api/reviews', { method: 'POST', data, cookie: owner }, 409);
-  const [publicReview] = await listReviews();
+  const [publicReview] = await listReviews(other);
   assert.equal(publicReview.mine, false);
   assert.deepEqual(Object.keys(publicReview).sort(), [
     'assessment', 'body', 'code', 'createdAt', 'difficulty', 'id', 'mine', 'rating', 'section', 'updatedAt', 'workload',
@@ -322,10 +338,10 @@ async function checkHostedReviews({ owner, other, secondBrowser }) {
   const hashForReview = db.prepare('SELECT owner_hash FROM reviews WHERE id = ?');
   assert.equal(hashForReview.get(duplicateLegacyReviewId).owner_hash, legacyOwnerHash);
   assert.equal(hashForReview.get(legacyReviewId).owner_hash, hashForReview.get(review.id).owner_hash);
-  assert.ok((await listReviews()).every((item) => item.mine === false));
+  assert.ok((await listReviews(other)).every((item) => item.mine === false));
   await expectResponse(`/api/reviews/${legacyReviewId}`, { method: 'DELETE', cookie: secondBrowser }, 204);
   await expectResponse(record, { method: 'DELETE', cookie: owner }, 204);
-  assert.deepEqual((await listReviews()).map((item) => item.id), [duplicateLegacyReviewId]);
+  assert.deepEqual((await listReviews(other)).map((item) => item.id), [duplicateLegacyReviewId]);
 
   for (const code of ['ISOM5580', 'SPRING-ISOM5580']) {
     const payload = { ...data, code, section: 'L2' };
@@ -344,12 +360,15 @@ async function checkHostedReviews({ owner, other, secondBrowser }) {
   assert.match(logout.headers.getSetCookie().join('\n'), /Max-Age=0/);
   assert.deepEqual(await authSession(secondBrowser), anonymousSession);
   assert.deepEqual(await authSession(owner), { ...anonymousSession, account: renamedOwner });
+  await expectResponse('/api/reviews', { cookie: secondBrowser }, 401);
+  await expectResponse('/catalog.mjs', { cookie: secondBrowser }, 401);
   await expectResponse('/api/reviews', { method: 'POST', data, cookie: secondBrowser }, 401);
-  assert.deepEqual((await listReviews()).map((item) => item.id), [duplicateLegacyReviewId]);
+  assert.deepEqual((await listReviews(owner)).map((item) => item.id), [duplicateLegacyReviewId]);
 
   clockOffset += 31 * 24 * 60 * 60_000;
   const expired = await authPost('handle', { handle: 'expired-session' }, 401, { cookie: owner });
   assert.equal((await expired.json()).code, 'sign_in_required');
+  await expectResponse('/catalog.mjs', { cookie: owner }, 401);
 }
 
 async function checkBrevoTransport() {
