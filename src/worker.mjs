@@ -6,7 +6,7 @@ const catalog = new Map(courses.map((course) => [course.key, course]));
 const assessments = new Set(['exam', 'project', 'mixed', 'coursework', 'other']);
 const reportReasons = new Set(['off-topic', 'harassment', 'privacy', 'other']);
 const reviewFields = `id, code, section, rating, workload, difficulty, assessment,
-                     body, created_at, updated_at`;
+                     grade, body, created_at, updated_at`;
 const reviewPath = /^\/api\/reviews\/([a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12})(\/report)?$/;
 const maximumRequestBytes = 16000;
 const signInAssets = new Set(['/index.html', '/app.mjs', '/i18n.mjs', '/style.css', '/favicon.png']);
@@ -118,18 +118,24 @@ function validateReview(payload) {
     throw new RequestError(422, 'invalid_assessment', 'Choose an assessment type.');
   }
 
+  const grade = typeof payload.grade === 'string' ? payload.grade.trim().normalize('NFC') : payload.grade;
+  if (grade != null && (typeof grade !== 'string' || Array.from(grade).length > 32
+    || /[\p{Cc}\p{Cs}\p{Bidi_Control}\p{Zl}\p{Zp}]/u.test(grade))) {
+    throw new RequestError(422, 'invalid_grade', 'Enter a grade of up to 32 characters on one line.');
+  }
+
   const body = typeof payload.body === 'string' ? payload.body.trim() : '';
   const bodyLength = Array.from(body).length;
   if (body.includes('\u0000') || bodyLength < 10 || bodyLength > 1600) {
     throw new RequestError(422, 'invalid_body', 'Write between 10 and 1,600 characters about the course.');
   }
-  return { code, section, rating: payload.rating, workload, difficulty, assessment, body };
+  return { code, section, rating: payload.rating, workload, difficulty, assessment, grade: grade === '' ? null : grade, body };
 }
 
 function formatReview(row, mine = Boolean(row.mine)) {
-  const { id, code, section, rating, workload, difficulty, assessment, body } = row;
+  const { id, code, section, rating, workload, difficulty, assessment, grade, body } = row;
   return {
-    id, code, section, rating, workload, difficulty, assessment, body,
+    id, code, section, rating, workload, difficulty, assessment, grade, body,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     mine,
@@ -151,12 +157,12 @@ async function createReview(request, db) {
   const owner = await reviewOwner(request, db);
   const review = validateReview(await readJson(request));
   const row = await db.prepare(`
-    INSERT INTO reviews (id, owner_hash, code, section, rating, workload, difficulty, assessment, body, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO reviews (id, owner_hash, code, section, rating, workload, difficulty, assessment, grade, body, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT (owner_hash, code) DO NOTHING
     RETURNING ${reviewFields}
   `).bind(crypto.randomUUID(), owner, review.code, review.section, review.rating, review.workload,
-    review.difficulty, review.assessment, review.body, new Date().toISOString()).first();
+    review.difficulty, review.assessment, review.grade ?? null, review.body, new Date().toISOString()).first();
   if (!row) throw new RequestError(409, 'review_exists', 'You already reviewed this course. Edit your existing review.');
   return json({ review: formatReview(row, true) }, { status: 201 });
 }
@@ -166,11 +172,13 @@ async function editReview(request, db, id) {
   const review = validateReview(await readJson(request));
   const row = await db.prepare(`
     UPDATE reviews
-    SET section = ?, rating = ?, workload = ?, difficulty = ?, assessment = ?, body = ?, updated_at = ?
+    SET section = ?, rating = ?, workload = ?, difficulty = ?, assessment = ?,
+        grade = CASE WHEN ? THEN ? ELSE grade END, body = ?, updated_at = ?
     WHERE id = ? AND owner_hash = ? AND code = ?
     RETURNING ${reviewFields}
   `).bind(review.section, review.rating, review.workload, review.difficulty, review.assessment,
-    review.body, new Date().toISOString(), id, owner, review.code).first();
+    Number(review.grade !== undefined), review.grade ?? null, review.body, new Date().toISOString(),
+    id, owner, review.code).first();
   if (!row) throw new RequestError(404, 'review_not_found', 'Your review was not found for this course.');
   return json({ review: formatReview(row, true) });
 }

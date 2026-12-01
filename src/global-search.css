@@ -1,0 +1,267 @@
+.header-tools .global-search-trigger {
+  width: 38px;
+  min-height: 38px;
+  padding: 0;
+  flex: 0 0 38px;
+  color: var(--sea);
+}
+
+.global-search-icon {
+  position: relative;
+  display: inline-block;
+  width: 17px;
+  height: 17px;
+  flex: 0 0 17px;
+}
+
+.global-search-icon::before,
+.global-search-icon::after {
+  content: "";
+  position: absolute;
+}
+
+.global-search-icon::before {
+  inset: 0 3px 3px 0;
+  border: 1.8px solid currentColor;
+  border-radius: 50%;
+}
+
+.global-search-icon::after {
+  width: 7px;
+  height: 1.8px;
+  bottom: 2px;
+  right: -1px;
+  transform: rotate(45deg);
+  border-radius: 2px;
+  background: currentColor;
+}
+
+.global-search-sr-only,
+.global-search-category input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.global-search-dialog {
+  padding: clamp(1rem, 4vw, 1.5rem);
+}
+
+.global-search-dialog .dialog-head {
+  align-items: center;
+  margin-bottom: 0.85rem;
+}
+
+.global-search-dialog h2 {
+  margin-bottom: 0;
+}
+
+.global-search-dismiss {
+  min-width: 38px;
+  font-size: 1.25rem;
+  line-height: 1;
+}
+
+.global-search-form {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.global-search-field {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 0.35rem 0.35rem 0.35rem 0.85rem;
+  border: 1px solid #c4d8cf;
+  border-radius: 12px;
+  background: var(--paper);
+  color: var(--sea);
+}
+
+.global-search-field:focus-within {
+  outline: 2px solid #4a9077;
+  outline-offset: 2px;
+}
+
+.global-search-field input {
+  flex: 1;
+  min-width: 0;
+  padding: 0.45rem 0;
+  border: 0;
+  outline: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--ink);
+}
+
+.global-search-field input::placeholder {
+  color: var(--muted);
+}
+
+.global-search-field .button {
+  padding-inline: 0.75rem;
+  min-height: 38px;
+}
+
+.global-search-categories {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  margin: 0;
+  border: 0;
+  padding: 0;
+  min-width: 0;
+}
+
+.global-search-category {
+  position: relative;
+  cursor: pointer;
+}
+
+.global-search-category span {
+  display: inline-flex;
+  min-height: 38px;
+  align-items: center;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0.35rem 0.75rem;
+  font-size: 0.86rem;
+  font-weight: 660;
+  color: var(--muted);
+}
+
+.global-search-category:hover span {
+  color: var(--sea);
+  border-color: #aacabd;
+}
+
+.global-search-category input:checked + span {
+  color: var(--sea-dark);
+  border-color: #a0c2b2;
+  background: var(--soft);
+}
+
+.global-search-category input:focus-visible + span {
+  outline: 2px solid #4a9077;
+  outline-offset: 2px;
+}
+
+.global-search-page {
+  width: min(100%, 880px);
+  margin-inline: auto;
+}
+
+.global-search-page h1 {
+  margin-bottom: 1rem;
+}
+
+.global-search-page-controls {
+  margin-bottom: 1rem;
+}
+
+.global-search-results,
+.global-search-teaching {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.global-search-results {
+  display: grid;
+  gap: 0.65rem;
+}
+
+.global-search-result {
+  display: grid;
+  gap: 0.35rem;
+  overflow-wrap: anywhere;
+}
+
+.global-search-result h2 {
+  font-size: clamp(1.08rem, 3vw, 1.28rem);
+  letter-spacing: -0.02em;
+}
+
+.global-search-meta,
+.global-search-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.2rem 0.8rem;
+  color: var(--muted);
+  font-size: 0.83rem;
+}
+
+.global-search-links a,
+.global-search-teaching a,
+.global-search-read-review {
+  color: var(--sea);
+  font-weight: 660;
+  width: fit-content;
+  text-underline-offset: 0.18em;
+  text-decoration: underline;
+}
+
+.global-search-teaching {
+  margin-top: 0.35rem;
+  display: grid;
+  gap: 0.35rem;
+  font-size: 0.9rem;
+}
+
+.global-search-course-term {
+  display: inline-block;
+  margin-inline-start: 0.35rem;
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 500;
+}
+
+.global-search-description {
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+
+.global-search-excerpt {
+  margin-block: 0.2rem;
+}
+
+.global-search-read-review {
+  font-size: 0.88rem;
+}
+
+@media (max-width: 430px) {
+  .header-row:has(.global-search-trigger) .header-account {
+    width: 38px;
+    padding-inline: 0;
+  }
+
+  .header-row:has(.global-search-trigger) .header-account-label {
+    display: none;
+  }
+}
+
+@media (max-width: 365px) {
+  .header-row:has(.global-search-trigger) .brand {
+    min-width: 0;
+    gap: 5px;
+    font-size: 0.85rem;
+  }
+
+  .header-row:has(.global-search-trigger) .brand-mark {
+    flex: 0 0 27px;
+    height: 27px;
+  }
+
+  .header-row:has(.global-search-trigger) .header-tools {
+    gap: 4px;
+  }
+
+  .header-row:has(.global-search-trigger) .language-select {
+    max-width: 96px;
+  }
+}
