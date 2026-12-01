@@ -8,9 +8,13 @@ const files = {
   '/index.html': ['public/index.html', 'text/html; charset=utf-8'],
   '/style.css': ['public/style.css', 'text/css; charset=utf-8'],
   '/planner.css': ['src/planner.css', 'text/css; charset=utf-8'],
+  '/review-editor.css': ['src/review-editor.css', 'text/css; charset=utf-8'],
+  '/global-search.css': ['src/global-search.css', 'text/css; charset=utf-8'],
   '/app.mjs': ['public/app.mjs', 'text/javascript; charset=utf-8'],
   '/i18n.mjs': ['src/i18n.mjs', 'text/javascript; charset=utf-8'],
   '/planner.mjs': ['src/planner.mjs', 'text/javascript; charset=utf-8'],
+  '/review-editor.mjs': ['src/review-editor.mjs', 'text/javascript; charset=utf-8'],
+  '/global-search.mjs': ['src/global-search.mjs', 'text/javascript; charset=utf-8'],
   '/cover.jpg': ['public/cover.jpg', 'image/jpeg', 'base64'],
   '/favicon.png': ['public/favicon.png', 'image/png', 'base64'],
 };

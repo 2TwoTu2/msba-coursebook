@@ -73,6 +73,15 @@ db.exec('PRAGMA foreign_keys = ON');
 for (const migration of ['0000_community_reviews.sql', '0001_ust_accounts.sql']) {
   db.exec(await readFile(new URL(`../drizzle/${migration}`, import.meta.url), 'utf8'));
 }
+db.exec(`
+  INSERT INTO reviews (id, owner_hash, code, rating, body, created_at)
+  VALUES ('existing-review', 'existing-owner', 'ISOM5460', 4, 'Existing review for the migration check.', '2026-09-20');
+`);
+db.exec(await readFile(new URL('../drizzle/0002_review_grade.sql', import.meta.url), 'utf8'));
+const migratedReview = db.prepare('SELECT body, grade FROM reviews WHERE id = ?').get('existing-review');
+assert.equal(migratedReview.body, 'Existing review for the migration check.');
+assert.equal(migratedReview.grade, null);
+db.prepare('DELETE FROM reviews WHERE id = ?').run('existing-review');
 const deliveredCodes = [];
 const env = {
   DB: createD1(db),
@@ -149,7 +158,8 @@ assert.match(await site.text(), /MSBA Coursebook/);
 for (const asset of ['/app.mjs', '/i18n.mjs', '/style.css', '/favicon.png']) {
   assert.equal((await request(asset)).status, 200, asset);
 }
-const protectedAssets = ['/planner.mjs', '/planner.css', '/catalog.mjs', '/cover.jpg'];
+const protectedAssets = ['/planner.mjs', '/planner.css', '/catalog.mjs', '/cover.jpg',
+  '/review-editor.mjs', '/review-editor.css', '/global-search.mjs', '/global-search.css'];
 const forgedCookie = `${accountCookieName}=${'f'.repeat(64)}`;
 for (const path of [...protectedAssets, '/api/reviews']) {
   for (const cookie of [undefined, forgedCookie]) {
@@ -279,14 +289,19 @@ async function checkHostedReviews({ owner, other, secondBrowser }) {
   await expectResponse('/api/reviews', { method: 'POST', data, cookie: owner, site: 'https://outside.test' }, 403);
   const noSignIn = await expectResponse('/api/reviews', { method: 'POST', data }, 401);
   assert.equal((await noSignIn.json()).code, 'sign_in_required');
+  for (const grade of [92, {}, '界'.repeat(33), 'A\nB', 'A\u202e', '\uD800']) {
+    const invalid = await expectResponse('/api/reviews', { method: 'POST', data: { ...data, grade }, cookie: owner }, 422);
+    assert.equal((await invalid.json()).code, 'invalid_grade');
+  }
   const created = await expectResponse('/api/reviews', { method: 'POST', data, cookie: owner }, 201);
   const { review } = await created.json();
   assert.equal(review.mine, true);
+  assert.equal(review.grade, null);
   await expectResponse('/api/reviews', { method: 'POST', data, cookie: owner }, 409);
   const [publicReview] = await listReviews(other);
   assert.equal(publicReview.mine, false);
   assert.deepEqual(Object.keys(publicReview).sort(), [
-    'assessment', 'body', 'code', 'createdAt', 'difficulty', 'id', 'mine', 'rating', 'section', 'updatedAt', 'workload',
+    'assessment', 'body', 'code', 'createdAt', 'difficulty', 'grade', 'id', 'mine', 'rating', 'section', 'updatedAt', 'workload',
   ]);
   const renamedOwner = await checkHandleChange({ owner, other, secondBrowser });
 
@@ -301,11 +316,25 @@ async function checkHostedReviews({ owner, other, secondBrowser }) {
   }
   await expectResponse(record, { method: 'DELETE', cookie: other }, 404);
   await expectResponse(record, { method: 'PATCH', data, cookie: other }, 404);
+  const addedGrade = await expectResponse(record, {
+    method: 'PATCH', data: { ...data, grade: '  Re\u0301ussi · 92  ' }, cookie: secondBrowser,
+  }, 200);
+  assert.equal((await addedGrade.json()).review.grade, 'Réussi · 92');
   const edited = await expectResponse(record, { method: 'PATCH', data: { ...data, rating: 5 }, cookie: secondBrowser }, 200);
   const { review: editedReview } = await edited.json();
   assert.equal(editedReview.id, review.id);
   assert.equal(editedReview.mine, true);
   assert.equal(editedReview.rating, 5);
+  assert.equal(editedReview.grade, 'Réussi · 92');
+  const invalidEdit = await expectResponse(record, {
+    method: 'PATCH', data: { ...data, rating: 1, grade: 'A\u2028B' }, cookie: owner,
+  }, 422);
+  assert.equal((await invalidEdit.json()).code, 'invalid_grade');
+  assert.equal((await listReviews(other))[0].grade, 'Réussi · 92');
+  const clearedGrade = await expectResponse(record, {
+    method: 'PATCH', data: { ...data, rating: 5, grade: null }, cookie: owner,
+  }, 200);
+  assert.equal((await clearedGrade.json()).review.grade, null);
   const report = { method: 'POST', data: { reason: 'other' }, cookie: other };
   await expectResponse(`${record}/report`, report, 204);
   await expectResponse(`${record}/report`, report, 409);
@@ -332,6 +361,7 @@ async function checkHostedReviews({ owner, other, secondBrowser }) {
   assert.equal((await boundByOther.json()).code, 'legacy_already_bound');
   const afterBinding = new Map((await listReviews(secondBrowser)).map((item) => [item.id, item]));
   assert.equal(afterBinding.get(legacyReviewId).mine, true);
+  assert.equal(afterBinding.get(legacyReviewId).grade, null);
   assert.equal(afterBinding.get(duplicateLegacyReviewId).mine, false);
   assert.equal(afterBinding.get(review.id).mine, true);
   assert.equal(afterBinding.get(review.id).rating, 5);
@@ -344,12 +374,14 @@ async function checkHostedReviews({ owner, other, secondBrowser }) {
   assert.deepEqual((await listReviews(other)).map((item) => item.id), [duplicateLegacyReviewId]);
 
   for (const code of ['ISOM5580', 'SPRING-ISOM5580']) {
-    const payload = { ...data, code, section: 'L2' };
+    const payload = { ...data, code, section: 'L2', grade: '   ' };
     if (code.startsWith('SPRING-')) {
       await expectResponse('/api/reviews', { method: 'POST', data: payload, cookie: owner }, 422);
       payload.section = 'L1';
+      payload.grade = `  ${'🟢'.repeat(32)}  `;
     }
-    await expectResponse('/api/reviews', { method: 'POST', data: payload, cookie: owner }, 201);
+    const createdTermReview = await expectResponse('/api/reviews', { method: 'POST', data: payload, cookie: owner }, 201);
+    assert.equal((await createdTermReview.json()).review.grade, payload.grade.trim() || null);
   }
   const termReviews = (await listReviews(owner)).filter((item) => item.mine);
   assert.deepEqual(termReviews.map((item) => item.code).sort(), ['ISOM5580', 'SPRING-ISOM5580']);

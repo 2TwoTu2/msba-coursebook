@@ -5,9 +5,10 @@ import * as catalogData from '../src/catalog.mjs';
 const destination = process.argv[2];
 if (!destination) throw new Error('Pass the offline HTML destination.');
 const read = (name, encoding = 'utf8') => readFile(new URL('../' + name, import.meta.url), encoding);
-const [html, css, plannerCss, planner, app, i18n, cover, favicon] = await Promise.all([
+const [html, css, plannerCss, planner, app, i18n, cover, favicon, editorCss, editor, searchCss, search] = await Promise.all([
   read('public/index.html'), read('public/style.css'), read('src/planner.css'),
   read('src/planner.mjs'), read('public/app.mjs'), read('src/i18n.mjs'), read('public/cover.jpg', 'base64'), read('public/favicon.png', 'base64'),
+  read('src/review-editor.css'), read('src/review-editor.mjs'), read('src/global-search.css'), read('src/global-search.mjs'),
 ]);
 
 // The standalone edition keeps data on the device. The server edition uses its D1 API.
@@ -45,6 +46,12 @@ function offlineReviews(path, { method, data }) {
 
   const course = courses.find(item => item.key === data.code);
   const length = Array.from(data.body).length;
+  if (Object.hasOwn(data, 'grade')) {
+    const grade = typeof data.grade === 'string' ? data.grade.trim().normalize('NFC') : data.grade;
+    if (grade != null && (typeof grade !== 'string' || Array.from(grade).length > 32 ||
+        /[\p{Cc}\p{Cs}\p{Bidi_Control}\p{Zl}\p{Zp}]/u.test(grade))) fail(422);
+    data.grade = grade || null;
+  }
   const between = (value, min, max) => Number.isInteger(value) && value >= min && value <= max;
   if (!course || length < 10 || length > 1600 || !between(data.rating, 1, 5) ||
       (data.section && !course.sections.some(item => item.id === data.section)) ||
@@ -68,24 +75,24 @@ function offlineReviews(path, { method, data }) {
   return { review };
 }
 
-const plannerSource = planner.replace(/^import [^\n]+\n/gm, '').replace(/^export \{[^\n]+\};?$/gm, '');
+function inlineModule(code, names) {
+  const declarations = code.replace(/^import [^\n]+\n/gm, '').replace(/^export \{[^\n]+\};?$/gm, '')
+    .replace(/^export (?=(?:function|const) )/gm, '');
+  return `const { ${names} } = (() => {\n${declarations}\nreturn { ${names} };\n})();`;
+}
 const source = [
   ...Object.entries(catalogData).map(([name, value]) => `const ${name} = ${JSON.stringify(value)};`),
-  'const {translate} = (() => {',
-  i18n.replace(/^export (?=(?:function|const) )/gm, '').replace(/^export \{[^\n]+\};?$/gm, ''),
-  'return {translate};',
-  '})();',
-  'const {renderPlanner, renderCompare} = (() => {',
-  plannerSource,
-  'return {renderPlanner, renderCompare};',
-  '})();',
+  inlineModule(i18n, 'translate'),
+  inlineModule(planner, 'renderPlanner, renderCompare'),
+  inlineModule(editor, 'renderReviewEditor, renderReviewMarkdown, reviewEditorTopics'),
+  inlineModule(search, 'renderGlobalSearchDialog, renderGlobalSearchPage, renderGlobalSearchTrigger, globalSearchHref, globalSearchTypes'),
   offlineReviews.toString(),
   app.replace(/^import [^\n]+\n/gm, ''),
 ].join('\n').replace(/<\/script/gi, '<\\/script');
 const stylesheet = css.replace('url("/cover.jpg")', 'url("data:image/jpeg;base64,' + cover + '")');
 const document = html
   .replace('<link rel="icon" href="/favicon.png">', '<link rel="icon" href="data:image/png;base64,' + favicon + '">')
-  .replace('<link rel="stylesheet" href="/style.css">', () => '<style>\n' + stylesheet + '\n' + plannerCss + '\n</style>')
+  .replace('<link rel="stylesheet" href="/style.css">', () => `<style>\n${stylesheet}\n${plannerCss}\n${editorCss}\n${searchCss}\n</style>`)
   .replace(/\s*<link rel="stylesheet" href="\/planner.css">/, '')
   .replace('<script type="module" src="/app.mjs"></script>', () => '<script type="module">\n' + source + '\n</script>');
 await writeFile(resolve(destination), document);
