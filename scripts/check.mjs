@@ -155,10 +155,21 @@ async function registerAccount(registrationToken, profile) {
 const site = await request('/');
 assert.equal(site.status, 200);
 assert.match(await site.text(), /MSBA Coursebook/);
-for (const asset of ['/app.mjs', '/i18n.mjs', '/style.css', '/favicon.png']) {
+for (const asset of ['/app.mjs', '/i18n.mjs', '/style.css', '/favicon.png', '/cover.jpg',
+  '/public-guide.mjs', '/public-guide.css', '/public-archive.mjs', '/public-archive.css']) {
   assert.equal((await request(asset)).status, 200, asset);
 }
-const protectedAssets = ['/planner.mjs', '/planner.css', '/catalog.mjs', '/cover.jpg',
+const archiveResponse = await expectResponse('/archive-data.mjs', {}, 200);
+const archiveDocument = await archiveResponse.text();
+const releasePrefix = 'export const publicArchive = ';
+assert.ok(archiveDocument.startsWith(releasePrefix));
+const archive = JSON.parse(archiveDocument.slice(releasePrefix.length).trimEnd().replace(/;$/, ''));
+const reference = archive.find(year => year.key === '2026-27');
+assert.equal(reference.terms.spring.status, 'planned');
+assert.ok(reference.offerings.some(course => course.term === 'fall' && course.half === 1));
+assert.ok(reference.offerings.some(course => course.term === 'spring' && course.half === 2));
+assert.doesNotMatch(archiveDocument, /"(?:owner_hash|account|reviews|catalogNotes|facultyProfiles)"\s*:/);
+const protectedAssets = ['/planner.mjs', '/planner.css', '/catalog.mjs',
   '/review-editor.mjs', '/review-editor.css', '/global-search.mjs', '/global-search.css'];
 const forgedCookie = `${accountCookieName}=${'f'.repeat(64)}`;
 for (const path of [...protectedAssets, '/api/reviews']) {

@@ -1,14 +1,17 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import * as catalogData from '../src/catalog.mjs';
+import { publicArchive } from '../src/archive-data.mjs';
 
 const destination = process.argv[2];
 if (!destination) throw new Error('Pass the offline HTML destination.');
 const read = (name, encoding = 'utf8') => readFile(new URL('../' + name, import.meta.url), encoding);
-const [html, css, plannerCss, planner, app, i18n, cover, favicon, editorCss, editor, searchCss, search] = await Promise.all([
+const [html, css, plannerCss, planner, app, i18n, cover, favicon, editorCss, editor, searchCss, search,
+  guideCss, guide, archiveCss, archive] = await Promise.all([
   read('public/index.html'), read('public/style.css'), read('src/planner.css'),
   read('src/planner.mjs'), read('public/app.mjs'), read('src/i18n.mjs'), read('public/cover.jpg', 'base64'), read('public/favicon.png', 'base64'),
   read('src/review-editor.css'), read('src/review-editor.mjs'), read('src/global-search.css'), read('src/global-search.mjs'),
+  read('src/public-guide.css'), read('src/public-guide.mjs'), read('src/public-archive.css'), read('src/public-archive.mjs'),
 ]);
 
 // The standalone edition keeps data on the device. The server edition uses its D1 API.
@@ -86,13 +89,16 @@ const source = [
   inlineModule(planner, 'renderPlanner, renderCompare'),
   inlineModule(editor, 'renderReviewEditor, renderReviewMarkdown, reviewEditorTopics'),
   inlineModule(search, 'renderGlobalSearchDialog, renderGlobalSearchPage, renderGlobalSearchTrigger, globalSearchHref, globalSearchTypes'),
+  inlineModule(guide, 'renderPublicHeader, renderPublicGuide'),
+  inlineModule(archive, 'renderPublicArchive'),
+  `const publicArchive = ${JSON.stringify(publicArchive)};`,
   offlineReviews.toString(),
   app.replace(/^import [^\n]+\n/gm, ''),
 ].join('\n').replace(/<\/script/gi, '<\\/script');
 const stylesheet = css.replace('url("/cover.jpg")', 'url("data:image/jpeg;base64,' + cover + '")');
 const document = html
   .replace('<link rel="icon" href="/favicon.png">', '<link rel="icon" href="data:image/png;base64,' + favicon + '">')
-  .replace('<link rel="stylesheet" href="/style.css">', () => `<style>\n${stylesheet}\n${plannerCss}\n${editorCss}\n${searchCss}\n</style>`)
-  .replace(/\s*<link rel="stylesheet" href="\/planner.css">/, '')
+  .replace('<link rel="stylesheet" href="/style.css">', () => `<style>\n${[stylesheet, guideCss, archiveCss, plannerCss, editorCss, searchCss].join('\n')}\n</style>`)
+  .replace(/\s*<link rel="stylesheet" href="\/(?:planner|public-guide|public-archive)\.css">/g, '')
   .replace('<script type="module" src="/app.mjs"></script>', () => '<script type="module">\n' + source + '\n</script>');
 await writeFile(resolve(destination), document);
