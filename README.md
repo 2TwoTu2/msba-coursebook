@@ -4,7 +4,7 @@
 
 ## 直接使用
 
-打开 [MSBA Coursebook](https://ustmsba.com)，用港科大邮箱验证码登录。课程目录、班次、课表和点评在登录后开放。
+打开 [MSBA Coursebook](https://ustmsba.com)，可直接查看入学导览和 2026–27 参考课表。选择「进入选课社区」，用港科大邮箱验证码登录后，可使用课程目录、个人排课、课程对比和同学点评。
 
 使用 `node scripts/preview.mjs ./Coursebook.offline.html` 可在本机生成单文件离线版。排课、对比和离线点评保存在当前浏览器。
 
