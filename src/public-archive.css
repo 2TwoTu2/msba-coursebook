@@ -1,0 +1,274 @@
+.public-archive {
+  display: grid;
+  gap: clamp(1rem, 2.4vw, 2rem);
+}
+
+.archive-intro { margin-bottom: 0; }
+.archive-intro h1 { margin-top: 0; }
+
+.archive-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: .75rem 1.5rem;
+  padding: clamp(.875rem, 2vw, 1.35rem);
+}
+
+.archive-filter {
+  display: grid;
+  justify-items: start;
+  gap: .35rem;
+}
+
+.archive-filter > span {
+  color: var(--muted);
+  font-size: .8rem;
+  font-weight: 650;
+}
+
+.archive-filter nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .25rem;
+  padding: .2rem;
+  border-radius: .6rem;
+  background: var(--soft);
+}
+
+.archive-filter a {
+  display: block;
+  padding: .45rem .7rem;
+  border-radius: .42rem;
+  font-size: .875rem;
+  font-weight: 650;
+}
+
+.archive-filter a:hover { background: #dfeee5; }
+.archive-filter a[aria-current="true"] { color: var(--paper); background: var(--sea); }
+
+.archive-snapshot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .6rem;
+  margin-top: -.45rem;
+  color: var(--muted);
+  font-size: .9rem;
+}
+
+.archive-section-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: .75rem 1.5rem;
+  margin-bottom: .8rem;
+}
+
+.archive-section-heading h2 { margin-bottom: .3rem; }
+.archive-section-heading p { font-size: .9rem; }
+
+.archive-week-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .4rem;
+}
+
+.archive-week-legend .muted { margin-inline-start: .25rem; }
+
+.archive-week-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  align-items: stretch;
+  gap: .45rem;
+}
+
+.archive-day {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: .65rem;
+  background: #f0f5f2;
+}
+
+.archive-day h3 {
+  padding: .6rem .65rem;
+  border-radius: .55rem .55rem 0 0;
+  background: #e1eee7;
+  color: var(--sea-dark);
+  text-align: center;
+  font-size: .92rem;
+}
+
+.archive-weekend h3 { background: #e7ecf2; color: #34566e; }
+
+.archive-day ul,
+.archive-dated ul,
+.archive-course-sections,
+.archive-meeting-details,
+.archive-section-events {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.archive-day ul {
+  display: grid;
+  align-content: start;
+  gap: .4rem;
+  padding: .4rem;
+}
+
+.archive-day li { min-width: 0; }
+
+.archive-day-empty {
+  padding: .8rem .35rem;
+  color: var(--muted);
+  text-align: center;
+  font-size: .76rem;
+}
+
+.archive-slot {
+  display: grid;
+  width: 100%;
+  justify-items: start;
+  gap: .14rem;
+  min-height: 44px;
+  padding: .48rem .48rem .52rem;
+  border: 1px solid #cddfd5;
+  border-inline-start: .23rem solid #58a585;
+  border-radius: .38rem;
+  background: #fdfffd;
+  color: var(--ink);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.archive-slot-required {
+  border-color: #d3dfef;
+  border-inline-start-color: #5c8bb5;
+  background: #f8fbff;
+}
+
+.archive-slot:hover, .archive-slot:focus-visible {
+  background: #eaf7ee;
+  border-color: #5c927b;
+}
+
+.archive-slot-required:hover, .archive-slot-required:focus-visible {
+  background: #e9f2fd;
+  border-color: #5c8bb5;
+}
+
+.archive-time {
+  font-weight: 730;
+  letter-spacing: -.02em;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.archive-slot .archive-time { color: var(--sea-dark); font-size: .78rem; }
+.archive-slot-required .archive-time { color: #315b83; }
+.archive-slot-title { font-size: .82rem; font-weight: 690; line-height: 1.3; }
+.archive-slot-code, .archive-slot-place { color: var(--muted); line-height: 1.3; font-size: .72rem; }
+
+.archive-course-list {
+  display: grid;
+  align-content: start;
+  gap: .55rem;
+}
+
+.archive-course-list > h2,
+.archive-dated > h2 { margin-bottom: .4rem; }
+
+.archive-course {
+  padding: 0;
+  scroll-margin-top: 1rem;
+}
+
+.archive-course summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .45rem .65rem;
+  padding: .7rem .9rem;
+  cursor: pointer;
+  border-radius: 14px;
+}
+
+.archive-course summary::-webkit-details-marker { display: none; }
+
+.archive-course summary::after {
+  content: "+";
+  margin-inline-start: auto;
+  color: var(--sea);
+  font-size: 1.2rem;
+  line-height: 1.2;
+}
+
+.archive-course[open] summary::after { content: "−"; }
+.archive-course summary:hover { background: #f2f8f4; }
+.archive-course-title { flex: 0 1 auto; font-weight: 680; }
+
+.archive-course-english,
+.archive-course-credits { padding: 0 .9rem .5rem; font-size: .85rem; }
+
+.archive-course-section {
+  margin: 0 .9rem;
+  padding: .7rem 0;
+  border-top: 1px solid var(--line);
+}
+
+.archive-course-section-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: .2rem .85rem;
+}
+
+.archive-course-section-title strong { color: var(--sea-dark); }
+.archive-course-section-title span { color: var(--muted); font-size: .86rem; }
+
+.archive-meeting-details > li {
+  padding: .3rem 0;
+  font-size: .85rem;
+}
+
+.archive-meeting-details p { color: var(--muted); overflow-wrap: anywhere; }
+
+.archive-dated-event {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: .3rem .7rem;
+  padding: .62rem 0;
+  font-size: .85rem;
+}
+
+.archive-dated-event + .archive-dated-event { border-top: 1px solid var(--line); }
+.archive-dated-event > div { display: grid; gap: .1rem; }
+.archive-event-place { color: var(--muted); }
+.archive-section-events .archive-dated-event { padding-block: .28rem; }
+
+.archive-sources {
+  border-top: 1px solid var(--line);
+  padding-top: 1rem;
+  color: var(--muted);
+  font-size: .86rem;
+}
+
+.archive-sources h2 { margin-bottom: .3rem; color: var(--ink); font-size: 1rem; }
+.archive-sources ul { display: flex; flex-wrap: wrap; gap: .25rem 1rem; list-style: none; margin: .5rem 0 0; padding: 0; }
+
+@media (max-width: 1050px) {
+  .archive-week-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
+@media (max-width: 720px) {
+  .archive-week-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 385px) {
+  .archive-week-grid { grid-template-columns: minmax(0, 1fr); }
+  .archive-day h3 { text-align: start; }
+}

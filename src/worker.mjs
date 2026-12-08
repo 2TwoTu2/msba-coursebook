@@ -9,7 +9,10 @@ const reviewFields = `id, code, section, rating, workload, difficulty, assessmen
                      grade, body, created_at, updated_at`;
 const reviewPath = /^\/api\/reviews\/([a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12})(\/report)?$/;
 const maximumRequestBytes = 16000;
-const signInAssets = new Set(['/index.html', '/app.mjs', '/i18n.mjs', '/style.css', '/favicon.png']);
+const publicAssets = new Set([
+  '/index.html', '/app.mjs', '/i18n.mjs', '/style.css', '/favicon.png', '/cover.jpg',
+  '/public-guide.mjs', '/public-guide.css', '/public-archive.mjs', '/public-archive.css', '/archive-data.mjs',
+]);
 
 class RequestError extends Error {
   constructor(status, code, message) {
@@ -252,7 +255,7 @@ async function serveAsset(request, env, pathname) {
   const key = pathname === '/' ? '/index.html' : pathname;
   const asset = Object.hasOwn(assets, key) ? assets[key] : null;
   if (!asset) return new Response(method === 'HEAD' ? null : 'Page not found', { status: 404 });
-  const requiresAccount = !signInAssets.has(key);
+  const requiresAccount = !publicAssets.has(key);
   if (requiresAccount) await requireAccount(request, env.DB);
   let body = null;
   if (method === 'GET') {
