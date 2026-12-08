@@ -1,4 +1,7 @@
 import { translate } from './i18n.mjs';
+import { renderPublicHeader, renderPublicGuide } from './public-guide.mjs';
+import { renderPublicArchive } from './public-archive.mjs';
+import { publicArchive } from './archive-data.mjs';
 
 const main = document.querySelector('#main');
 const header = document.querySelector('#site-header');
@@ -45,7 +48,7 @@ const state = {
   detailReviewFilters: new Map(),
   reviews: [],
   reviewsStatus: 'loading',
-  auth: { status: isOffline ? 'offline' : 'loading', account: null, enabled: false, legacyReviews: 0 },
+  auth: { status: isOffline ? 'offline' : 'idle', account: null, enabled: false, legacyReviews: 0 },
 };
 function indexCoursebook() {
   for (const course of catalogData.courses) courseIndex.set(course.key, course);
@@ -76,7 +79,7 @@ const esc = value => String(value ?? '').replace(/[&<>"']/g, char => (
 const normalizeSearch = value => translate('zh-Hant', String(value ?? ''), '').toLowerCase().replace(/[\s\p{P}]/gu, '');
 const codeOf = code => esc(code);
 const nav = [
-  ['home', '#/', '首页', 'Home'],
+  ['community', '#/community', '社区首页', 'Community home'],
   ['courses', '#/courses', '课程目录', 'Courses'],
   ['plan', '#/plan', '我的课表', 'My plan'],
   ['compare', '#/compare', '课程对比', 'Compare'],
@@ -120,6 +123,7 @@ function targetRoute() {
 }
 
 const mark = '<span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>';
+const isPublicPage = (page = targetRoute().page) => page === 'home' || page === 'archive';
 const signInRequired = () => !isOffline && !state.auth.account;
 const accountButtonLabel = () => isOffline || state.auth.account ? t('账户', 'Account') : t('登录', 'Sign in');
 function languageSelect() {
@@ -131,7 +135,7 @@ function languageSelect() {
 
 function renderHeader(active) {
   header.innerHTML = `<div class="shell header-row">
-    <a class="brand" href="#/" aria-label="MSBA Coursebook ${t('首页', 'home')}">${mark}MSBA Coursebook</a>
+    <a class="brand" href="#/" aria-label="MSBA Coursebook ${t('入学导览', 'incoming student guide')}">${mark}MSBA Coursebook</a>
     <nav class="main-nav" aria-label="${t('主导航', 'Main navigation')}">${nav.map(([key, href, zh, en]) =>
       `<a href="${href}" ${active === key ? 'aria-current="page"' : ''}>${t(zh, en)}</a>`).join('')}</nav>
     <div class="header-tools">${isOffline ? `<span class="tag offline-badge">${t('离线版', 'Offline')}</span>` : ''}<span class="header-cohort">2026–27 · Full-time</span>
@@ -142,7 +146,8 @@ function renderHeader(active) {
       </button></div>
   </div>`;
   footer.innerHTML = `<div class="shell footer-row"><span><strong>MSBA Coursebook</strong> · ${t('港科大 MSBA 学生社区', 'HKUST MSBA student community')}</span>
-    <span class="footer-links"><a href="#/sources">${t('数据来源与社区规则', 'Sources and community guidelines')}</a>
+    <span class="footer-links"><a href="#/archive">${t('往届课表', 'Past timetables')}</a>
+    <a href="#/sources">${t('数据来源与社区规则', 'Sources and community guidelines')}</a>
     <a href="https://w5.ab.ust.hk/wcq/cgi-bin/2610/subject/ISOM" target="_blank" rel="noopener">${t('校方秋季课表', 'University Fall schedule')}</a></span></div>`;
   document.querySelector('.skip-link').textContent = t('跳到主要内容', 'Skip to content');
 }
@@ -157,7 +162,7 @@ function stats() {
     `<div class="stat"><span class="stat-icon" aria-hidden="true">${icon}</span><div><b>${number}</b><span>${label}</span></div></div>`).join('')}</div>`;
 }
 
-function home() {
+function communityHome() {
   return `<section class="hero" aria-labelledby="home-title">
     <div class="hero-content">
       <span class="eyebrow term-mark">HKUST MSBA · 2026–27</span>
@@ -607,20 +612,42 @@ function renderCompareBar(page) {
     <a class="button tiny" href="#/compare">${t('查看对比', 'Compare courses')}</a></span></aside>`;
 }
 
+function renderPublicPage({ page, params }) {
+  main.classList.remove('auth-shell');
+  header.innerHTML = renderPublicHeader({ t, mark, languageSelect: languageSelect(), page });
+  compareBar.innerHTML = '';
+  footer.hidden = false;
+  footer.innerHTML = `<div class="shell footer-row"><span><strong>MSBA Coursebook</strong> · ${t('港科大 MSBA 学生自建导览', 'A student-run guide to HKUST MSBA')}</span>
+    <span class="footer-links"><a href="https://commons.wikimedia.org/wiki/File:2018-HKUST-BS-105_R.jpg" target="_blank" rel="noopener">${t('封面照片', 'Cover photo')} · HKUST Commteam</a>
+      <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a></span></div>`;
+  const archivePage = page === 'archive';
+  document.title = `${archivePage ? t('往届课表', 'Past timetables') : t('港科大 MSBA 入学导览', 'HKUST MSBA incoming student guide')} · MSBA Coursebook`;
+  main.innerHTML = archivePage ? renderPublicArchive({
+    t, esc, archive: publicArchive, year: params.get('year'), term: params.get('term'), half: params.get('half'), venue, weekday,
+  }) : renderPublicGuide({ t, isOffline });
+}
+
 function render({ navigate = false } = {}) {
   document.documentElement.lang = locales[state.lang].tag;
-  if (signInRequired() || !catalogData) {
-    renderSignIn();
-    return;
-  }
+  document.querySelector('.skip-link').textContent = t('跳到主要内容', 'Skip to content');
   const route = targetRoute();
   const { page, id } = route;
+  if (isPublicPage(page)) {
+    renderPublicPage(route);
+    if (navigate) focusNewPage();
+    return;
+  }
+  if (signInRequired() || !catalogData || ['loading', 'error'].includes(state.auth.status)) {
+    renderSignIn();
+    if (navigate) focusNewPage();
+    return;
+  }
   main.classList.remove('auth-shell');
   footer.hidden = false;
   renderHeader(page === 'course' ? 'courses' : isReviewEditor(page) ? 'reviews' : page);
   renderCompareBar(page);
   let content;
-  if (page === 'home') content = home();
+  if (page === 'community') content = communityHome();
   else if (page === 'courses') content = catalog(false);
   else if (page === 'course' && courseIndex.has(id)) content = courseDetail(courseIndex.get(id));
   else if (page === 'plan') content = planningViews.renderPlanner({ plan: state.plan, lang: state.lang, term: state.planTerm });
@@ -633,10 +660,12 @@ function render({ navigate = false } = {}) {
   main.innerHTML = content;
   document.title = page === 'course' && courseIndex.has(id) ? `${courseIndex.get(id).title} · MSBA Coursebook` :
     `MSBA Coursebook · ${t('港科大选课社区', 'HKUST course community')}`;
-  if (navigate) {
-    window.scrollTo(0, 0);
-    main.focus({ preventScroll: true });
-  }
+  if (navigate) focusNewPage();
+}
+
+function focusNewPage() {
+  window.scrollTo(0, 0);
+  main.focus({ preventScroll: true });
 }
 
 function updateCourseResults() {
@@ -687,7 +716,7 @@ async function refreshReviews({ renderPage = true } = {}) {
     }
     state.reviewsStatus = 'error';
   }
-  if (!renderPage || document.getElementById('review-form')) return;
+  if (!renderPage || isPublicPage() || document.getElementById('review-form')) return;
   const searchResults = document.getElementById('global-search-results');
   if (searchResults && targetRoute().id === 'REVIEWS') {
     const fragment = document.createElement('template');
@@ -720,10 +749,7 @@ function renderSignInFrame(title, body, focusId) {
   document.documentElement.lang = locales[state.lang].tag;
   document.title = `${t('登录', 'Sign in')} · MSBA Coursebook`;
   document.querySelector('.skip-link').textContent = t('跳到主要内容', 'Skip to content');
-  header.innerHTML = `<div class="shell auth-header">
-    <span class="brand">${mark}MSBA Coursebook</span>
-    ${languageSelect()}
-  </div>`;
+  header.innerHTML = renderPublicHeader({ t, mark, languageSelect: languageSelect(), page: 'community' });
   footer.hidden = true;
   footer.innerHTML = '';
   compareBar.innerHTML = '';
@@ -745,7 +771,7 @@ function renderSignIn() {
       `<div class="form-actions"><button class="button" type="button" data-action="account-retry-session">${t('重试', 'Try again')}</button></div>`);
     return;
   }
-  if (state.auth.status === 'loading' || state.auth.account) {
+  if (['idle', 'loading'].includes(state.auth.status) || state.auth.account) {
     renderSignInFrame(t('港科大 MSBA 选课社区', 'HKUST MSBA Coursebook'),
       `<p class="muted" role="status">${t('正在检查登录状态…', 'Checking your sign-in status…')}</p>`);
     return;
@@ -761,15 +787,19 @@ function renderSignIn() {
   else showAuthEmail(accountFlow, false);
 }
 
+function clearSessionReviews() {
+  state.reviews = [];
+  state.reviewsStatus = 'loading';
+  reviewRequest++;
+}
+
 function resetSignIn(intent = null) {
   if (modal.open) modal.close();
   state.auth.account = null;
   state.auth.legacyReviews = 0;
-  state.reviews = [];
-  state.reviewsStatus = 'loading';
-  reviewRequest++;
+  clearSessionReviews();
   accountFlow = newAccountFlow(intent);
-  render();
+  if (!isPublicPage()) render();
 }
 
 function updateAccountButton() {
@@ -793,10 +823,13 @@ function loadAccountSession() {
   return accountSessionRequest;
 }
 
-async function initializeSession() {
+async function initializeSession({ navigate = false } = {}) {
+  if (state.auth.status === 'loading') return;
+  const previousEmail = state.auth.account?.email;
   state.auth.status = 'loading';
-  render();
+  render({ navigate });
   await loadAccountSession();
+  if (previousEmail !== state.auth.account?.email) clearSessionReviews();
   if (state.auth.account && !catalogData) {
     try {
       await loadCoursebook();
@@ -804,7 +837,7 @@ async function initializeSession() {
       state.auth.status = 'content-error';
     }
   }
-  render();
+  if (!isPublicPage()) render({ navigate });
   if (state.auth.account && catalogData) void refreshReviews();
 }
 
@@ -1007,11 +1040,15 @@ async function finishAccountLogin(account, flow, form) {
     await loadCoursebook();
   } catch {
     state.auth.status = 'content-error';
-    render();
+    if (!isPublicPage()) render();
     return;
   }
   if (!state.auth.account) return;
   await refreshReviews({ renderPage: false });
+  if (isPublicPage()) {
+    accountFlow = null;
+    return;
+  }
   render();
   if (!state.auth.account) return;
   notify(t('已登录', 'Signed in'));
@@ -1462,7 +1499,15 @@ document.addEventListener('click', async event => {
   if (!control) return;
   const { action, code, section, value, id } = control.dataset;
   const course = courseIndex.get(code);
-  if (action === 'global-search-open') {
+  if (action === 'archive-open-course') {
+    const details = document.getElementById(control.dataset.courseId);
+    if (details instanceof HTMLDetailsElement) {
+      details.open = true;
+      details.querySelector('summary')?.focus({ preventScroll: true });
+      details.scrollIntoView({ block: 'start' });
+    }
+    return;
+  } else if (action === 'global-search-open') {
     openGlobalSearch();
     return;
   } else if (action === 'review-insert-template') {
@@ -1578,11 +1623,24 @@ function applyRouteTerm() {
   }
 }
 
+let lastRouteWasPublic = false;
+function renderRoute({ navigate = false } = {}) {
+  const publicPage = isPublicPage();
+  const checkSession = !isOffline && !publicPage && (state.auth.status === 'idle' ||
+    (lastRouteWasPublic && (state.auth.account || state.auth.status === 'error')));
+  lastRouteWasPublic = publicPage;
+  if (checkSession && state.auth.status !== 'loading') {
+    void initializeSession({ navigate });
+  } else {
+    render({ navigate });
+  }
+}
+
 window.addEventListener('hashchange', () => {
   if (modal.open) modal.close();
   if (reviewDraftRoute !== location.hash) reviewDraft = null;
   applyRouteTerm();
-  render({ navigate: true });
+  renderRoute({ navigate: true });
 });
 
 applyRouteTerm();
@@ -1591,5 +1649,5 @@ if (isOffline) {
   render();
   void refreshReviews();
 } else {
-  void initializeSession();
+  renderRoute();
 }
